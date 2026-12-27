@@ -1,44 +1,162 @@
 @import "tailwindcss";
 
-@theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@theme {
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Brand: the blue ramp of the chart palette, so chrome and charts read as one system */
+  --color-brand-50: #eef5fe;
+  --color-brand-100: #cce3fd;
+  --color-brand-200: #9dc8f7;
+  --color-brand-400: #338ced;
+  --color-brand-500: #257de0;
+  --color-brand-600: #1b64be;
+  --color-brand-700: #1757ac;
+  --color-brand-800: #0f4a96;
+  --color-brand-900: #0e3d7e;
+  --color-navy: #0b1530;
+
+  /* Ink and chart chrome */
+  --color-ink: #191919;
+  --color-ink-2: #666666;
+  --color-grid: #e7e7e7;
+  --color-axis: #c2c2c2;
+  --color-plane: #f4f6f9;
+
+  /* Status (reserved for risk tiers and data health; always shown with an icon and a label) */
+  --color-good: #0aac23;
+  --color-warning: #fbb315;
+  --color-serious: #f18a59;
+  --color-critical: #dc3c3d;
+
+  /* Diverging pair for contributions: lowers risk / raises risk */
+  --color-down: #257de0;
+  --color-up: #ec4647;
 }
 
+html {
+  -webkit-font-smoothing: antialiased;
+}
 body {
-  background: #f6f7f9;
-  color: #0f172a;
+  background: var(--color-plane);
+  color: var(--color-ink);
 }
 
 @utility card {
-  @apply rounded-lg border border-slate-200 bg-white p-5 shadow-sm;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid rgb(11 11 11 / 0.07);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03);
+  padding: 1.25rem;
 }
-
+@utility card-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+}
+@utility eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
 @utility btn {
-  @apply inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition disabled:opacity-50;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 10px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: background-color 120ms, border-color 120ms, box-shadow 120ms, color 120ms;
+  white-space: nowrap;
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-brand-400);
+    outline-offset: 2px;
+  }
 }
-
 @utility btn-primary {
-  @apply btn bg-slate-900 text-white hover:bg-slate-700;
+  background: var(--color-brand-600);
+  color: #fff;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  &:hover:not(:disabled) {
+    background: var(--color-brand-700);
+  }
 }
-
 @utility btn-secondary {
-  @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-50;
+  background: #fff;
+  color: var(--color-ink);
+  border: 1px solid #d9dde3;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.04);
+  &:hover:not(:disabled) {
+    background: #f7f8fa;
+    border-color: #c8cdd5;
+  }
 }
-
+@utility btn-ghost {
+  color: #4b5563;
+  &:hover:not(:disabled) {
+    background: #eef0f3;
+    color: var(--color-ink);
+  }
+}
 @utility input {
-  @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #d9dde3;
+  background: #fff;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+  transition: border-color 120ms, box-shadow 120ms;
+  &::placeholder {
+    color: #9ca3af;
+  }
+  &:hover {
+    border-color: #c3c9d1;
+  }
+  &:focus {
+    outline: none;
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px rgb(37 125 224 / 0.15);
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--color-critical);
+    box-shadow: 0 0 0 3px rgb(220 60 61 / 0.12);
+  }
+}
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 @media print {
-  .no-print {
-    display: none !important;
+  @page {
+    margin: 14mm;
   }
   body {
-    background: white;
+    background: #fff;
+  }
+  .no-print,
+  aside,
+  header.app-topbar {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
   }
   .card {
     box-shadow: none;
     break-inside: avoid;
+  }
+  details > *:not(summary) {
+    display: block !important;
   }
 }
