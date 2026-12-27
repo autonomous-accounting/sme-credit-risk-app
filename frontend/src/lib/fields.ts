@@ -67,10 +67,3 @@ export const REPORT_LABELS: Record<string, string> = {
   moratorium_months_12m: "Months on moratorium (12m)",
   on_moratorium_at_snapshot: "On moratorium now",
 };
-
-export const TIER_STYLE: Record<string, string> = {
-  "Low (<5%)": "bg-emerald-100 text-emerald-800 ring-emerald-300",
-  "Watch (5-15%)": "bg-amber-100 text-amber-800 ring-amber-300",
-  "High (15-35%)": "bg-orange-100 text-orange-800 ring-orange-300",
-  "Critical (>=35%)": "bg-red-100 text-red-800 ring-red-300",
-};

@@ -1,126 +1,63 @@
+/**
+ * Typed API client. Paths, parameters, request bodies and responses are checked at compile time against
+ * api-schema.ts, which is generated from the backend's OpenAPI schema (npm run gen:api). A backend change that
+ * the frontend does not follow therefore fails `npm run build`.
+ */
+import createClient from "openapi-fetch";
+import type { components, paths } from "./api-schema";
+
+type Schemas = components["schemas"];
+export type Assessment = Schemas["Assessment"];
+export type AssessmentSummary = Schemas["AssessmentSummary"];
+export type Factor = Schemas["Factor"];
+export type FieldSpec = Schemas["FieldSpec"];
+export type FormSpec = Schemas["FormSpec"];
+export type MacroSeries = Schemas["MacroSeries"];
+export type MacroStatus = Schemas["MacroStatus"];
+export type MacroHistory = Schemas["MacroHistory"];
+export type ModelInfo = Schemas["ModelInfo"];
+export type Me = Schemas["Me"];
+export type Stats = Schemas["Stats"];
+export type Health = Schemas["Health"];
+export type RepaymentMonth = Schemas["RepaymentMonth"];
+export type RefreshResponse = Schemas["RefreshResponse"];
+export type Kind = FormSpec["kind"];
+export type InputValue = string | number | null;
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Kind = "application" | "behavioural";
+export type TokenGetter = () => Promise<string | null>;
+export type Api = ReturnType<typeof makeApi>;
 
-export interface FieldSpec {
-  name: string;
-  type: "number" | "category";
-  allowed?: string[];
-  missing_allowed?: boolean;
-  p01?: number;
-  median?: number;
-  p99?: number;
-}
-
-export interface FormSpec {
-  kind: Kind;
-  fields: FieldSpec[];
-  districts: Record<string, string>;
-  sectors: Record<string, string>;
-  repayment_history: boolean;
-}
-
-export interface RepaymentMonth {
-  paid_share: number | null;
-  days_past_due: number;
-  on_moratorium: boolean;
-}
-
-export interface Factor {
-  key: string;
-  label: string;
-  category: string;
-  value: string;
-  contribution: number;
-  direction: string;
-  text: string;
-}
-
-export interface MacroSeries {
-  series: string;
-  label: string;
-  publisher: string;
-  value: number;
-  period: string;
-  source: string;
-  recorded_at: string;
-  months_stale: number;
-  stale: boolean;
-}
-
-export interface Assessment {
-  id: string;
-  created_at: string;
-  kind: Kind;
-  model: { name: string; family: string; version: string };
-  scoring_period: string;
-  pd: number;
-  tier: string;
-  suggested_action: string;
-  explanation: {
-    risk_up: Factor[];
-    risk_down: Factor[];
-    by_category: { category: string; contribution: number }[];
-  };
-  factors: Factor[];
-  macro: MacroSeries[];
-  warnings: string[];
-  inputs: Record<string, string | number | null>;
-  disclaimer: string;
-}
-
-export interface AssessmentSummary {
-  id: string;
-  created_at: string;
-  kind: Kind;
-  model_version: string;
-  scoring_period: string;
-  pd: number;
-  tier: string;
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch {
-      /* keep status text */
-    }
-    throw new Error(detail);
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
   }
-  return res.json() as Promise<T>;
 }
 
-export const api = {
-  health: () => request<{ status: string; bundle_version: string; macro_latest: string; macro_complete: string }>("/health"),
-  form: (kind: Kind) => request<FormSpec>(`/forms/${kind}`),
-  example: (kind: Kind, index = 0) => request<Record<string, string | number>>(`/examples/${kind}?index=${index}`),
-  assess: (kind: Kind, body: { inputs: Record<string, unknown>; repayment_history?: RepaymentMonth[]; scoring_period?: string }) =>
-    request<Assessment>(`/assess/${kind}`, { method: "POST", body: JSON.stringify(body) }),
-  assessment: (id: string) => request<Assessment>(`/assessments/${id}`),
-  recent: (limit = 50) => request<AssessmentSummary[]>(`/assessments?limit=${limit}`),
-  macroStatus: () =>
-    request<{ latest_period: string; complete_period: string; series: MacroSeries[]; behind_latest: { series: string; label: string; last: string }[] }>(
-      "/macro/status",
-    ),
-  macroRefresh: (token?: string) =>
-    request<{ results: { ok: boolean; series?: string; source?: string; error?: string; period?: string; months?: string }[]; latest_period: string }>(
-      "/macro/refresh",
-      { method: "POST", headers: token ? { "X-Admin-Token": token } : {} },
-    ),
-  macroSet: (body: { period: string; series: string; value: number; source: string }, token?: string) =>
-    request<{ ok: boolean }>("/macro/national", { method: "PUT", body: JSON.stringify(body), headers: token ? { "X-Admin-Token": token } : {} }),
-  models: () =>
-    request<Record<Kind, { family: string; version: string; metrics: Record<string, unknown>; model_card: string; inputs: number }>>("/models"),
-};
+export function makeApi(getToken?: TokenGetter) {
+  const client = createClient<paths>({ baseUrl: API_URL, cache: "no-store" });
+  client.use({
+    async onRequest({ request }) {
+      const token = getToken ? await getToken() : null;
+      if (token) request.headers.set("Authorization", `Bearer ${token}`);
+      return request;
+    },
+  });
+  return client;
+}
 
-export function pct(p: number, digits = 1) {
-  return `${(100 * p).toFixed(digits)}%`;
+/** Turn an openapi-fetch result into data or a readable ApiError (FastAPI `detail` string or validation list). */
+export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  const { data, error, response } = await call;
+  if (response.ok && data !== undefined) return data;
+  throw new ApiError(detailOf(error) ?? `${response.status} ${response.statusText}`, response.status);
+}
+
+function detailOf(error: unknown): string | null {
+  const d = (error as { detail?: unknown } | undefined)?.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d))
+    return d.map((e: { loc?: (string | number)[]; msg?: string }) => `${(e.loc ?? []).slice(1).join(".")}: ${e.msg}`).join("; ");
+  return null;
 }
