@@ -53,3 +53,34 @@ def test_scoring_uses_the_last_complete_macro_month_and_refuses_later_months(cli
     assert r["scoring_period"] == "2025-12" and any("complete to 2025-12" in w for w in r["warnings"])
     bad = client.post("/assess/application", json={"inputs": ex, "scoring_period": "2026-02"})
     assert bad.status_code == 422 and "Inflation" in bad.json()["detail"]
+
+
+def test_response_shapes_for_the_frontend(client):
+    """Every route the frontend calls returns its declared schema (FastAPI validates response_model)."""
+    assert client.get("/me").json()["auth_enabled"] is False
+    st = client.get("/stats").json()
+    assert {"total", "by_kind", "by_tier", "mean_pd", "last_30_days"} <= st.keys() and len(st["last_30_days"]) == 30
+    h = client.get("/macro/history?months=24").json()
+    assert len(h["periods"]) == 24 and "usd_lkr" in h["series"] and len(h["series"]["usd_lkr"]) == 24
+    ex = client.get("/examples/behavioural?index=3").json()
+    r = client.post("/assess/behavioural", json={"inputs": ex}).json()
+    assert abs(sum(f["contribution"] for f in r["factors"]) + r["base_log_odds"]
+               - __import__("math").log(r["pd"] / (1 - r["pd"]))) < 1e-3
+    rows = client.get("/assessments", params={"kind": "behavioural", "q": ex["district"][:4]}).json()
+    assert rows and all(x["kind"] == "behavioural" for x in rows) and rows[0]["district"] == ex["district"]
+    assert client.get("/forms/nonsense").status_code == 422
+
+
+def test_old_audit_rows_get_sector_and_district(tmp_path):
+    """Audit databases created before the sector/district columns are migrated and back-filled."""
+    import json
+    import sqlite3
+    from app.service import Service
+    from conftest import BACKEND
+    with sqlite3.connect(tmp_path / "audit.sqlite") as c:
+        c.execute("""CREATE TABLE assessments (id TEXT PRIMARY KEY, created_at TEXT, kind TEXT, model_version TEXT,
+                     scoring_period TEXT, pd REAL, tier TEXT, inputs TEXT, result TEXT)""")
+        c.execute("INSERT INTO assessments VALUES ('old1', '2026-01-01T00:00:00+00:00', 'application', 'v', '2025-12', 0.1, "
+                  "'Watch (5-15%)', ?, '{}')", (json.dumps({"inputs": {"sme_sector": "Tourism and Hospitality", "district": "Galle"}}),))
+    rows = Service(BACKEND / "bundles" / "s2-2026.01", tmp_path).recent()
+    assert rows[0]["sector"] == "Tourism and Hospitality" and rows[0]["district"] == "Galle" and rows[0]["assessed_by"] is None

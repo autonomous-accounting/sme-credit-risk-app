@@ -25,6 +25,9 @@ def svc(data_dir):
 def client(data_dir):
     from fastapi.testclient import TestClient
     from app import main
+    for k in ("CLERK_PUBLISHABLE_KEY", "CLERK_ISSUER", "APP_ENV"):
+        os.environ.pop(k, None)
     main.DATA_DIR = data_dir
     main.service.cache_clear()
+    main.auth.cache_clear()
     return TestClient(main.app)
