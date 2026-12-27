@@ -1,0 +1,32 @@
+{
+  "sector_category": {
+    "Coconut-Based Products": "Agriculture/export",
+    "Tea (Ceylon Tea)": "Agriculture/export",
+    "Rubber and Rubber Products": "Agriculture/manufacturing/export",
+    "Ship and Boat Building": "Capital-intensive manufacturing",
+    "Construction and Infrastructure": "Construction/project-based",
+    "Apparel and Textiles": "Export-oriented manufacturing",
+    "Information and Communication": "Knowledge/service",
+    "Transportation and Storage": "Logistics/service",
+    "Gems and Jewellery": "Luxury/export/trade",
+    "Food and Beverage Processing": "Manufacturing/domestic demand",
+    "Furniture, Metal and Plastic Products": "Manufacturing/domestic demand",
+    "Repair of Motor Vehicles and Motorcycles": "Service/domestic demand",
+    "Tourism and Hospitality": "Service/tourism",
+    "Wholesale and Retail Trade": "Trade/domestic demand"
+  },
+  "category_order": [
+    "Agriculture/export",
+    "Agriculture/manufacturing/export",
+    "Capital-intensive manufacturing",
+    "Construction/project-based",
+    "Export-oriented manufacturing",
+    "Knowledge/service",
+    "Logistics/service",
+    "Luxury/export/trade",
+    "Manufacturing/domestic demand",
+    "Service/domestic demand",
+    "Service/tourism",
+    "Trade/domestic demand"
+  ]
+}
