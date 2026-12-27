@@ -1,127 +1,203 @@
 "use client";
 
+import { CalendarCheck2, CircleAlert, CircleCheck, Clock, Database, Loader2, Lock, PenLine, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { api, type MacroSeries } from "@/lib/api";
+import { useApi } from "@/components/ApiProvider";
+import Sparkline from "@/components/charts/Sparkline";
+import { Callout, PageHeader, StatTile } from "@/components/ui";
+import { unwrap, type MacroHistory, type MacroStatus, type RefreshResponse } from "@/lib/api";
+import { monthLabel, num } from "@/lib/format";
 
-type Behind = { series: string; label: string; last: string }[];
+const AUTO = new Set(["usd_lkr"]);
+const DECIMALS: Record<string, number> = { tourist_arrivals: 0, usd_lkr: 1, awpr_pct: 2, power_cut_hours: 1 };
 
-export default function MacroPanel({ initial, latest, complete, behind }: { initial: MacroSeries[]; latest: string; complete: string; behind: Behind }) {
-  const [series, setSeries] = useState(initial);
-  const [latestPeriod, setLatest] = useState(latest);
-  const [completePeriod, setComplete] = useState(complete);
-  const [behindList, setBehind] = useState(behind);
-  const [token, setToken] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [form, setForm] = useState({ series: initial[0]?.series ?? "", period: "", value: "", source: "" });
+export default function MacroPanel({ initialStatus, initialHistory, isAdmin }: { initialStatus: MacroStatus; initialHistory: MacroHistory; isAdmin: boolean }) {
+  const api = useApi();
+  const [status, setStatus] = useState(initialStatus);
+  const [history, setHistory] = useState(initialHistory);
+  const [refresh, setRefresh] = useState<RefreshResponse | null>(null);
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [form, setForm] = useState({ series: initialStatus.behind_latest[0]?.series ?? "ccpi_yoy_pct", period: "", value: "", source: "" });
 
   async function reload() {
-    const s = await api.macroStatus();
-    setSeries(s.series);
-    setLatest(s.latest_period);
-    setComplete(s.complete_period);
-    setBehind(s.behind_latest);
+    const [s, h] = await Promise.all([unwrap(api.GET("/macro/status")), unwrap(api.GET("/macro/history", { params: { query: { months: 48 } } }))]);
+    setStatus(s);
+    setHistory(h);
   }
 
-  async function refresh() {
+  async function runRefresh() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api.macroRefresh(token || undefined);
-      setMsg(
-        r.results
-          .map((x) => (x.ok ? `${x.series}: updated (${x.period ?? x.months})` : `${x.source}: failed (${x.error})`))
-          .join(" · "),
-      );
+      setRefresh(await unwrap(api.POST("/macro/refresh")));
       await reload();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
     try {
-      await api.macroSet({ series: form.series, period: form.period, value: Number(form.value), source: form.source }, token || undefined);
-      setMsg(`Saved ${form.series} for ${form.period}.`);
-      setForm({ ...form, value: "" });
+      await unwrap(api.PUT("/macro/national", { body: { series: form.series, period: form.period, value: Number(form.value), source: form.source } }));
+      setMsg({ ok: true, text: `Saved ${form.series} for ${monthLabel(form.period)}.` });
+      setForm((f) => ({ ...f, value: "" }));
       await reload();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     }
   }
 
+  const prefill = (series: string, last: string) => {
+    const [y, m] = last.split("-").map(Number);
+    const next = new Date(Date.UTC(y, m, 1));
+    setForm((f) => ({ ...f, series, period: `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}` }));
+    document.getElementById("manual-entry")?.scrollIntoView({ behavior: "smooth" });
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Macro data</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Assessments use <span className="font-mono">{completePeriod}</span>, the latest month in which every series is published. USD/LKR
-            and district rainfall refresh automatically from public sources; enter the other series from official releases. For quarterly
-            series (GDP, unemployment), enter the latest quarterly figure for each month.
-          </p>
-        </div>
-        <div className="flex items-end gap-2">
-          <input className="input w-44" type="password" placeholder="Admin token (if set)" value={token} onChange={(e) => setToken(e.target.value)} />
-          <button className="btn-primary" onClick={refresh} disabled={busy}>
-            {busy ? "Refreshing..." : "Refresh live sources"}
-          </button>
-        </div>
+    <>
+      <PageHeader
+        title="Economic data"
+        subtitle="The real Sri Lankan series the models use, with source and month for every value."
+        actions={
+          isAdmin && (
+            <button className="btn btn-primary" onClick={runRefresh} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
+              Refresh live sources
+            </button>
+          )
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatTile label="Assessments use" icon={CalendarCheck2} value={monthLabel(status.complete_period)} sub="Latest month in which every series is published" />
+        <StatTile label="Latest data" icon={Database} value={monthLabel(status.latest_period)} sub="Newest month of any series" />
+        <StatTile
+          label="Series to update"
+          icon={Clock}
+          value={status.behind_latest.length}
+          sub={status.behind_latest.length ? `Needed to move assessments to ${monthLabel(status.latest_period)}` : "Everything is current"}
+        />
       </div>
-      {msg && <div className="rounded-md border border-slate-200 bg-white p-3 text-sm">{msg}</div>}
-      {behindList.length > 0 && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          To move assessments to <span className="font-mono">{latestPeriod}</span>, enter: {behindList.map((b) => `${b.label} (last ${b.last})`).join(", ")}.
+
+      {status.behind_latest.length > 0 && (
+        <div className="mt-4">
+          <Callout tone="amber" icon={CircleAlert} title={`To score at ${monthLabel(status.latest_period)}, enter these series from official releases`}>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {status.behind_latest.map((b) => (
+                <button
+                  key={b.series}
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => prefill(b.series, b.last)}
+                  className="rounded-md bg-white px-2 py-0.5 text-xs ring-1 ring-amber-200 enabled:hover:bg-amber-100"
+                >
+                  {b.label} <span className="text-amber-700/70">last {monthLabel(b.last)}</span>
+                </button>
+              ))}
+            </div>
+            <p className="pt-1 text-xs text-amber-800/80">
+              Scoring stops at the last complete month on purpose: carrying old values forward would make the model&apos;s 12-month change
+              features invent movements that never happened.
+            </p>
+          </Callout>
         </div>
       )}
 
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-slate-500">
-            <tr>
-              <th className="py-1">Series</th>
-              <th>Publisher</th>
-              <th>Value</th>
-              <th>Month</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {series.map((m) => (
-              <tr key={m.series} className="border-t border-slate-100">
-                <td className="py-1.5">{m.label}</td>
-                <td className="text-slate-500">{m.publisher}</td>
-                <td className="font-mono">{m.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
-                <td>
-                  {m.period}
-                  {m.stale && <span className="ml-2 rounded bg-amber-100 px-1.5 text-xs text-amber-800">{m.months_stale} months old</span>}
-                </td>
-                <td className="text-xs text-slate-500">{m.source}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <form onSubmit={save} className="card grid gap-3 sm:grid-cols-5">
-        <div className="sm:col-span-5 text-sm font-medium">Enter a published value</div>
-        <select className="input" value={form.series} onChange={(e) => setForm({ ...form, series: e.target.value })}>
-          {series.map((m) => (
-            <option key={m.series} value={m.series}>
-              {m.label}
-            </option>
+      {refresh && (
+        <div className="mt-4 space-y-2">
+          {refresh.results.map((r, i) => (
+            <Callout key={i} tone={r.ok ? "blue" : "red"} icon={r.ok ? CircleCheck : CircleAlert} title={r.ok ? `Updated ${r.series}` : `Failed: ${r.source}`}>
+              {r.ok ? (r.months ? `${r.months} · ${r.values_written} values` : `${monthLabel(r.period ?? "")}: ${num(r.value ?? 0)}`) : r.error}
+            </Callout>
           ))}
-        </select>
-        <input className="input" placeholder="YYYY-MM" pattern="\d{4}-\d{2}" required value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
-        <input className="input" type="number" step="any" placeholder="Value" required value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
-        <input className="input" placeholder="Source, e.g. CBSL press release 31 Jan" required minLength={3} value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
-        <button className="btn-primary" type="submit">
-          Save
-        </button>
-      </form>
-    </div>
+        </div>
+      )}
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {status.series.map((s) => (
+          <section key={s.series} className="card">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-medium text-ink" title={s.label}>
+                  {s.label}
+                </h2>
+                <div className="text-[11px] text-slate-500">{s.publisher}</div>
+              </div>
+              {AUTO.has(s.series) ? (
+                <span className="shrink-0 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-700 ring-1 ring-inset ring-brand-100">Live</span>
+              ) : s.stale ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+                  <Clock className="h-3 w-3" aria-hidden /> {s.months_stale} mo old
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-md bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-500 ring-1 ring-inset ring-slate-200">Manual</span>
+              )}
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl font-semibold tracking-tight tabular">{num(s.value)}</span>
+              <span className="text-xs text-slate-500">{monthLabel(s.period)}</span>
+            </div>
+            <div className="mt-3">
+              <Sparkline label={s.label} values={history.series[s.series] ?? []} periods={history.periods} decimals={DECIMALS[s.series] ?? 1} height={48} />
+            </div>
+            <div className="mt-2 truncate text-[11px] text-slate-400" title={s.source}>
+              {s.source}
+            </div>
+          </section>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Last 48 months. Gaps are months with no published value. District rainfall (25 districts) refreshes with the live sources.</p>
+
+      <section id="manual-entry" className="card mt-6">
+        <h2 className="card-title flex items-center gap-2">
+          <PenLine className="h-4 w-4 text-slate-500" aria-hidden /> Enter an official value
+        </h2>
+        {!isAdmin ? (
+          <p className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+            <Lock className="h-4 w-4 text-slate-400" aria-hidden /> Only administrators can change economic data.
+          </p>
+        ) : (
+          <form onSubmit={save} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.6fr_auto] lg:items-end">
+            <label className="text-sm">
+              <span className="mb-1.5 block font-medium text-slate-800">Series</span>
+              <select className="input" value={form.series} onChange={(e) => setForm({ ...form, series: e.target.value })}>
+                {status.series.map((s) => (
+                  <option key={s.series} value={s.series}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="mb-1.5 block font-medium text-slate-800">Month</span>
+              <input type="month" className="input" required value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1.5 block font-medium text-slate-800">Value</span>
+              <input type="number" step="any" className="input tabular" required value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
+            </label>
+            <label className="text-sm">
+              <span className="mb-1.5 block font-medium text-slate-800">Source</span>
+              <input className="input" required minLength={3} placeholder="e.g. CBSL press release, 30 Jan 2026" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
+            </label>
+            <button className="btn btn-primary">Save value</button>
+          </form>
+        )}
+        {msg && (
+          <div className="mt-4">
+            <Callout tone={msg.ok ? "blue" : "red"} icon={msg.ok ? CircleCheck : CircleAlert}>
+              {msg.text}
+            </Callout>
+          </div>
+        )}
+        <p className="mt-4 text-xs text-slate-500">For quarterly series (GDP, sector growth, unemployment), enter the latest quarterly figure for each month of the quarter.</p>
+      </section>
+    </>
   );
 }
