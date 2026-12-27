@@ -2,13 +2,14 @@
 
 Every value carries its source, its origin (seed / manual / api) and when it was recorded. The store is seeded
 with the real monthly history the models were trained on (to December 2025). After that, public sources fill in:
-  - Inflation (CCPI % y/y), USD/LKR monthly average and real GDP growth: IMF SDMX API (free, no key). The IMF
-    republishes the DCS / CBSL figures; each fetch is checked against the official values it overlaps.
+  - Inflation (CCPI % y/y), real GDP growth and merchandise exports: IMF SDMX API (free, no key). The IMF
+    republishes the DCS / CBSL / Customs figures; each fetch is checked against the official values it overlaps.
+  - USD/LKR: FRED (US Federal Reserve H.10), the source of the training data: monthly averages, plus the mean of
+    the daily rates so far for the latest month.
   - Auto diesel and petrol 92 prices: Ceylon Petroleum Corporation's public price feed (the one its website uses).
-  - USD/LKR for the current month: open.er-api.com daily rate, until the IMF monthly average is published.
   - District rainfall: Open-Meteo ERA5 archive, the same source used to build the training data, converted to a
     z-score against each district's 1991-2020 monthly normal.
-  - The rest (AWPR, tourist arrivals, exports, remittances, private credit, unemployment, sector GDP, electricity
+  - The rest (AWPR, tourist arrivals, remittances, private credit, unemployment, sector GDP, electricity
     tariff, power cuts) have no usable public API and are entered by an analyst with the source cited.
 API values never overwrite seed or analyst values. When a series has no published value for a month, it is
 estimated and flagged: seasonal series (arrivals, exports, remittances) as the same month last year times their
@@ -259,7 +260,7 @@ def _imf(client: httpx.Client, flow: str, key: str, start: str) -> dict[str, flo
 
 
 def fetch_imf(store: MacroStore, client: httpx.Client | None = None) -> list[dict]:
-    """CCPI inflation, USD/LKR monthly average and real GDP growth for Sri Lanka from the IMF SDMX API."""
+    """CCPI inflation, real GDP growth and merchandise exports for Sri Lanka from the IMF SDMX API."""
     client = client or _client(120)
     start = str(dt.date.today().year - 3)
     out = []
@@ -275,11 +276,6 @@ def fetch_imf(store: MacroStore, client: httpx.Client | None = None) -> list[dic
         return _write_checked(store, "ccpi_yoy_pct", {k.replace("-M", "-"): round(v, 2) for k, v in raw.items()},
                               "IMF CPI dataset (DCS CCPI, % y/y), api.imf.org", tol=0.3, relative=False)
 
-    def fx():
-        raw = _imf(client, "ER", "LKA.XDC_USD.PA_RT.M", start)
-        return _write_checked(store, "usd_lkr", {k.replace("-M", "-"): round(v, 2) for k, v in raw.items()},
-                              "IMF exchange rates (CBSL monthly average), api.imf.org", tol=0.01, relative=True)
-
     def gdp():
         q = pd.Series(_imf(client, "QNEA", "LKA.B1GQ.Q.NSA.XDC.Q", start))
         q.index = pd.PeriodIndex(q.index.str.replace("-Q", "Q"), freq="Q")
@@ -288,9 +284,14 @@ def fetch_imf(store: MacroStore, client: httpx.Client | None = None) -> list[dic
         return _write_checked(store, "gdp_growth_total", monthly, "IMF quarterly national accounts (DCS real GDP, % y/y)",
                               tol=0.3, relative=False)
 
+    def exports():
+        raw = _imf(client, "IMTS", "LKA.XG_FOB_USD.G001.M", start)  # reported in US dollars
+        return _write_checked(store, "exports_usd_mn", {k.replace("-M", "-"): round(v / 1e6, 1) for k, v in raw.items()},
+                              "IMF IMTS merchandise exports (fob, USD mn), api.imf.org", tol=0.01, relative=True)
+
     run("ccpi_yoy_pct", cpi)
-    run("usd_lkr", fx)
     run("gdp_growth_total", gdp)
+    run("exports_usd_mn", exports)
     return out
 
 
@@ -360,24 +361,42 @@ def fetch_fuel(store: MacroStore, client: httpx.Client | None = None) -> list[di
     return out
 
 
-def fetch_usd_lkr(store: MacroStore, client: httpx.Client | None = None) -> list[dict]:
-    """Latest daily USD/LKR rate for the current month (replaced by the IMF monthly average once published)."""
-    client = client or _client(20)
-    r = client.get("https://open.er-api.com/v6/latest/USD")
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+
+
+def _fred(client: httpx.Client, series_id: str, start: str) -> dict[str, float]:
+    r = client.get(FRED_CSV, params={"id": series_id, "cosd": start})
     r.raise_for_status()
-    j = r.json()
-    rate = float(j["rates"]["LKR"])
-    period = str(pd.Period(dt.datetime.fromtimestamp(j["time_last_update_unix"], dt.timezone.utc).date(), "M"))
-    ok = store.set_national(period, "usd_lkr", rate, f"open.er-api.com daily rate {j.get('time_last_update_utc', '')}".strip(),
-                            origin="api")
-    return [{"ok": True, "series": "usd_lkr", "source": "open.er-api.com", "period": period, "value": rate,
-             "values_written": int(ok)}]
+    rows = list(csv.reader(io.StringIO(r.text)))[1:]
+    return {d: float(v) for d, v in rows if v not in ("", ".")}
+
+
+def fetch_usd_lkr(store: MacroStore, client: httpx.Client | None = None) -> list[dict]:
+    """USD/LKR monthly averages from FRED (US Federal Reserve H.10 noon rates), the source of the training data.
+    Months after the last published monthly average use the mean of the daily rates so far, labelled partial."""
+    client = client or _client(60)
+    start = f"{dt.date.today().year - 3}-01-01"
+    monthly = {d[:7]: round(v, 2) for d, v in _fred(client, "EXSLUS", start).items()}
+    out = _write_checked(store, "usd_lkr", monthly, "FRED EXSLUS monthly average (Federal Reserve H.10)", tol=0.005, relative=True)
+    daily = pd.Series(_fred(client, "DEXSLUS", start))
+    if len(daily):
+        daily.index = pd.PeriodIndex(pd.to_datetime(daily.index), freq="D")
+        last_month = max((pd.Period(m, "M") for m in monthly), default=None)
+        for p, g in daily.groupby(daily.index.asfreq("M")):
+            if last_month is not None and p <= last_month:
+                continue
+            v = round(float(g.mean()), 2)
+            if store.set_national(str(p), "usd_lkr", v, f"FRED DEXSLUS mean of {len(g)} daily rates to {g.index.max()} "
+                                  "(partial month)", origin="api"):
+                first = out["months"].split(" to ")[0] if out["values_written"] else str(p)
+                out.update(months=f"{first} to {p} (partial)", period=str(p), value=v, values_written=out["values_written"] + 1)
+    return [{"ok": True, **out}]
 
 
 def refresh_all(store: MacroStore) -> list[dict]:
     """Run every fetcher; failures are reported per series instead of raised."""
     out = []
-    for name, f in [("usd_lkr", fetch_usd_lkr), ("IMF", fetch_imf), ("fuel", fetch_fuel), ("rainfall", fetch_rainfall)]:
+    for name, f in [("IMF", fetch_imf), ("usd_lkr", fetch_usd_lkr), ("fuel", fetch_fuel), ("rainfall", fetch_rainfall)]:
         try:
             res = f(store)
             out.extend(res if isinstance(res, list) else [{"ok": True, **res}])
