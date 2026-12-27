@@ -2,22 +2,26 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 
 from . import macro as macro_mod
+from .auth import ClerkAuth, User, make_dependencies
+from .schemas import (AssessRequest, Assessment, AssessmentSummary, FormSpec, Health, MacroHistory, MacroStatus, MacroValue,
+                      Me, ModelInfo, Ok, RefreshResponse, Stats)
 from .service import InputError, Service
 
 BACKEND = Path(__file__).resolve().parents[1]
 BUNDLE_DIR = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.01"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", BACKEND / "var"))
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN")  # required for macro updates when set
 
-app = FastAPI(title="SME Credit Risk API", version="0.1.0")
+app = FastAPI(title="SME Credit Risk API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
+
+KindParam = Literal["application", "behavioural"]
 
 
 @lru_cache
@@ -25,91 +29,85 @@ def service() -> Service:
     return Service(BUNDLE_DIR, DATA_DIR)
 
 
-class RepaymentMonth(BaseModel):
-    paid_share: float | None = Field(None, ge=0, le=1.5, description="Share of the instalment paid that month; null during a full moratorium")
-    days_past_due: int = Field(0, ge=0, le=120)
-    on_moratorium: bool = False
+@lru_cache
+def auth() -> ClerkAuth:
+    return ClerkAuth.from_env()
 
 
-class AssessRequest(BaseModel):
-    inputs: dict
-    repayment_history: list[RepaymentMonth] | None = Field(None, max_length=12)
-    scoring_period: str | None = Field(None, pattern=r"^\d{4}-\d{2}$")
+current_user, require_admin = make_dependencies(lambda: auth())
 
 
-class MacroValue(BaseModel):
-    period: str = Field(pattern=r"^\d{4}-\d{2}$")
-    series: str
-    value: float
-    source: str = Field(min_length=3)
-
-
-def admin(x_admin_token: str | None = Header(None)):
-    if ADMIN_TOKEN and x_admin_token != ADMIN_TOKEN:
-        raise HTTPException(403, "admin token required")
-
-
-@app.get("/health")
+@app.get("/health", response_model=Health)
 def health():
     s = service()
     return {"status": "ok", "bundle_version": s.manifest["version"], "macro_latest": str(s.macro.latest_period()),
-            "macro_complete": str(s.macro.complete_period())}
+            "macro_complete": str(s.macro.complete_period()), "auth_enabled": auth().enabled}
 
 
-@app.get("/models")
-def models():
+@app.get("/me", response_model=Me)
+def me(user: User = Depends(current_user)):
+    return {"id": user.id, "role": user.role, "name": user.name, "email": user.email, "auth_enabled": auth().enabled}
+
+
+@app.get("/models", response_model=dict[str, ModelInfo])
+def models(_: User = Depends(current_user)):
     s = service()
     return {k: {"family": b.meta["family"], "version": b.version, "metrics": b.metrics, "model_card": b.card,
                 "inputs": len(b.cols)} for k, b in s.bundles.items()}
 
 
-@app.get("/forms/{kind}")
-def form(kind: str):
-    s = service()
-    if kind not in s.bundles:
-        raise HTTPException(404, "unknown form")
-    return s.form_spec(kind)
+@app.get("/forms/{kind}", response_model=FormSpec)
+def form(kind: KindParam, _: User = Depends(current_user)):
+    return service().form_spec(kind)
 
 
-@app.get("/examples/{kind}")
-def example(kind: str, index: int = 0):
+@app.get("/examples/{kind}", response_model=dict[str, str | float | int | None])
+def example(kind: KindParam, index: int = 0, _: User = Depends(current_user)):
     return service().example(kind, index)
 
 
-@app.post("/assess/{kind}")
-def assess(kind: str, req: AssessRequest):
+@app.post("/assess/{kind}", response_model=Assessment)
+def assess(kind: KindParam, req: AssessRequest, user: User = Depends(current_user)):
     try:
         hist = [m.model_dump() for m in req.repayment_history] if req.repayment_history is not None else None
-        return service().assess(kind, req.inputs, hist, req.scoring_period)
-    except InputError as e:
-        raise HTTPException(422, str(e))
-    except KeyError as e:
-        raise HTTPException(422, str(e))
+        return service().assess(kind, req.inputs, hist, req.scoring_period, user=user)
+    except (InputError, KeyError) as e:
+        raise HTTPException(422, str(e).strip("'\""))
 
 
-@app.get("/assessments")
-def assessments(limit: int = 50):
-    return service().recent(limit)
+@app.get("/assessments", response_model=list[AssessmentSummary])
+def assessments(limit: int = Query(50, ge=1, le=500), kind: KindParam | None = None, tier: str | None = None,
+                q: str | None = Query(None, max_length=80), _: User = Depends(current_user)):
+    return service().recent(limit, kind, tier, q)
 
 
-@app.get("/assessments/{assessment_id}")
-def assessment(assessment_id: str):
+@app.get("/assessments/{assessment_id}", response_model=Assessment)
+def assessment(assessment_id: str, _: User = Depends(current_user)):
     r = service().get(assessment_id)
     if r is None:
         raise HTTPException(404, "not found")
     return r
 
 
-@app.get("/macro/status")
-def macro_status():
+@app.get("/stats", response_model=Stats)
+def stats(_: User = Depends(current_user)):
+    return service().stats()
+
+
+@app.get("/macro/status", response_model=MacroStatus)
+def macro_status(_: User = Depends(current_user)):
     s = service()
-    complete = s.macro.complete_period()
-    return {"latest_period": str(s.macro.latest_period()), "complete_period": str(complete), "series": s.macro.status(),
-            "behind_latest": s.macro.behind(s.macro.latest_period())}
+    return {"latest_period": str(s.macro.latest_period()), "complete_period": str(s.macro.complete_period()),
+            "series": s.macro.status(), "behind_latest": s.macro.behind(s.macro.latest_period())}
 
 
-@app.post("/macro/refresh", dependencies=[Depends(admin)])
-def macro_refresh():
+@app.get("/macro/history", response_model=MacroHistory)
+def macro_history(months: int = Query(36, ge=6, le=132), _: User = Depends(current_user)):
+    return service().macro_history(months)
+
+
+@app.post("/macro/refresh", response_model=RefreshResponse)
+def macro_refresh(_: User = Depends(require_admin)):
     s, out = service(), []
     for f in (macro_mod.fetch_usd_lkr, macro_mod.fetch_rainfall):
         try:
@@ -119,8 +117,8 @@ def macro_refresh():
     return {"results": out, "latest_period": str(s.macro.latest_period())}
 
 
-@app.put("/macro/national", dependencies=[Depends(admin)])
-def macro_set(v: MacroValue):
+@app.put("/macro/national", response_model=Ok)
+def macro_set(v: MacroValue, _: User = Depends(require_admin)):
     try:
         service().macro.set_national(v.period, v.series, v.value, v.source)
     except KeyError as e:

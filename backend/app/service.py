@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .auth import User
 from .bundles import Bundle, load_bundle
 from .explain import SUGGESTED_ACTION, explain
 from .features import build_frame, district_rain_features, national_macro_features, repayment_summary
@@ -39,6 +40,13 @@ class Service:
         with sqlite3.connect(self.audit_db) as c:
             c.execute("""CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, created_at TEXT, kind TEXT,
                          model_version TEXT, scoring_period TEXT, pd REAL, tier TEXT, inputs TEXT, result TEXT)""")
+            have = {r[1] for r in c.execute("PRAGMA table_info(assessments)")}
+            for col in ("sector", "district", "user_id", "user_name"):
+                if col not in have:
+                    c.execute(f"ALTER TABLE assessments ADD COLUMN {col} TEXT")
+            if "sector" not in have:  # rows written before the column existed: fill from the stored inputs
+                c.execute("""UPDATE assessments SET sector = json_extract(inputs, '$.inputs.sme_sector'),
+                             district = json_extract(inputs, '$.inputs.district') WHERE sector IS NULL""")
 
     # ------------------------------------------------------------------ reference for forms
     def form_spec(self, kind: str) -> dict:
@@ -53,7 +61,8 @@ class Service:
                 "repayment_history": kind == "behavioural"}
 
     # ------------------------------------------------------------------ assessment
-    def assess(self, kind: str, inputs: dict, repayment_history: list | None = None, period: str | None = None) -> dict:
+    def assess(self, kind: str, inputs: dict, repayment_history: list | None = None, period: str | None = None,
+               user: User | None = None) -> dict:
         if kind not in KINDS:
             raise InputError(f"unknown assessment type {kind}")
         b = self.bundles[kind]
@@ -75,7 +84,8 @@ class Service:
         nat = national_macro_features(nat_raw)
         X = build_frame(kind, row, scoring, nat, self.macro.rainfall(), self.category_order, b.cols)
         p = float(b.predict_pd(X)[0])
-        contrib = b.contributions(X).iloc[0].to_dict()
+        contrib_df, base = b.explain(X)
+        contrib = contrib_df.iloc[0].to_dict()
         full_row = X.iloc[0].to_dict() | {k: v for k, v in row.items() if k not in X.columns}
         expl = explain(contrib, full_row)
         macro_status = self.macro.status(scoring)
@@ -98,15 +108,20 @@ class Service:
             "kind": kind, "model": {"name": kind, "family": b.meta["family"], "version": b.version},
             "scoring_period": str(scoring), "pd": p, "tier": tier, "suggested_action": SUGGESTED_ACTION.get(tier, ""),
             "explanation": {k: v for k, v in expl.items() if k != "all"}, "factors": expl["all"],
+            "base_log_odds": float(base[0]),
             "macro": macro_status, "warnings": warnings,
             "inputs": {k: _jsonable(v) for k, v in row.items()},
+            "assessed_by": {"id": user.id, "name": user.name or user.email} if user else None,
             "disclaimer": ("Decision aid only. Trained on a simulated Sri Lankan SME loan book with real macro data; "
                            "not validated on real bank data. PD levels lag sharp changes in the economy."),
         }
         with sqlite3.connect(self.audit_db) as c:
-            c.execute("INSERT INTO assessments VALUES (?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO assessments (id, created_at, kind, model_version, scoring_period, pd, tier, inputs, result, "
+                      "sector, district, user_id, user_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (result["id"], result["created_at"], kind, b.version, str(scoring), p, tier,
-                       json.dumps({"inputs": result["inputs"], "repayment_history": repayment_history}), json.dumps(result)))
+                       json.dumps({"inputs": result["inputs"], "repayment_history": repayment_history}), json.dumps(result),
+                       row.get("sme_sector"), row.get("district"), user.id if user else None,
+                       (user.name or user.email) if user else None))
         return result
 
     def _validate(self, b: Bundle, inputs: dict) -> tuple[dict, list]:
@@ -155,12 +170,46 @@ class Service:
             r = c.execute("SELECT result FROM assessments WHERE id = ?", (assessment_id,)).fetchone()
         return json.loads(r[0]) if r else None
 
-    def recent(self, limit: int = 50) -> list[dict]:
+    def recent(self, limit: int = 50, kind: str | None = None, tier: str | None = None, q: str | None = None) -> list[dict]:
+        sql = ("SELECT id, created_at, kind, model_version, scoring_period, pd, tier, sector, district, user_name "
+               "FROM assessments WHERE 1=1")
+        args: list = []
+        if kind:
+            sql += " AND kind = ?"; args.append(kind)
+        if tier:
+            sql += " AND tier = ?"; args.append(tier)
+        if q:
+            sql += " AND (id LIKE ? OR sector LIKE ? OR district LIKE ? OR user_name LIKE ?)"; args += [f"%{q}%"] * 4
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"; args.append(int(limit))
         with sqlite3.connect(self.audit_db) as c:
-            rows = c.execute("SELECT id, created_at, kind, model_version, scoring_period, pd, tier FROM assessments "
-                             "ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-        keys = ["id", "created_at", "kind", "model_version", "scoring_period", "pd", "tier"]
+            rows = c.execute(sql, args).fetchall()
+        keys = ["id", "created_at", "kind", "model_version", "scoring_period", "pd", "tier", "sector", "district", "assessed_by"]
         return [dict(zip(keys, r)) for r in rows]
+
+    def stats(self, days: int = 30) -> dict:
+        with sqlite3.connect(self.audit_db) as c:
+            df = pd.read_sql("SELECT created_at, kind, pd, tier FROM assessments", c)
+        tiers = list(self.bundles["behavioural"].meta["risk_tier_labels"])
+        by_tier = [{"tier": t, "count": int((df.tier == t).sum())} for t in tiers]
+        today = dt.datetime.now(dt.timezone.utc).date()
+        span = pd.date_range(today - dt.timedelta(days=days - 1), today, freq="D")
+        df["date"] = pd.to_datetime(df.created_at, utc=True).dt.date
+        g = df.groupby("date").agg(count=("pd", "size"), mean_pd=("pd", "mean"))
+        daily = [{"date": d.date().isoformat(), "count": int(g["count"].get(d.date(), 0)),
+                  "mean_pd": float(g["mean_pd"].get(d.date(), 0.0))} for d in span]
+        return {"total": int(len(df)), "by_kind": {k: int((df.kind == k).sum()) for k in KINDS}, "by_tier": by_tier,
+                "mean_pd": float(df.pd.mean()) if len(df) else None, "last_30_days": daily}
+
+    def macro_history(self, months: int = 36) -> dict:
+        until = self.macro.latest_period()
+        w, _ = self.macro.national_wide(until)
+        long = self.macro.national_long()
+        w = w.iloc[-months:]
+        out = {}
+        for s in w.columns:
+            real = set(long.loc[long.series == s, "period"])
+            out[s] = [float(v) if str(p) in real and pd.notna(v) else None for p, v in w[s].items()]
+        return {"periods": [str(p) for p in w.index], "series": out}
 
     def example(self, kind: str, index: int = 0) -> dict:
         fx = json.loads((self.bundle_dir / "parity_fixture.json").read_text())[kind]
