@@ -27,7 +27,7 @@ export function TierBadge({ tier, size = "sm" }: { tier: string; size?: "sm" | "
   const Icon = t.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full ring-1 ring-inset font-medium ${t.tint} ${t.text} ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full ring-1 ring-inset font-medium ${t.tint} ${t.text} ${
         size === "lg" ? "px-3 py-1 text-sm" : "px-2 py-0.5 text-xs"
       }`}
     >
