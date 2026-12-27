@@ -53,10 +53,10 @@ export default function Sidebar({ health, me }: { health: Health | null; me: Me 
               <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-slate-400">
                 <BarChart3 className="h-3.5 w-3.5" aria-hidden /> Scoring month
               </div>
-              <div className="mt-1 text-sm font-medium text-white">{monthLabel(health.macro_complete)}</div>
+              <div className="mt-1 text-sm font-medium text-white">{monthLabel(health.scoring_period)}</div>
               <div className="text-[11px] text-slate-400">
                 Model {health.bundle_version}
-                {health.macro_latest !== health.macro_complete && <> · newer data to {monthLabel(health.macro_latest)}</>}
+                {health.estimated_count > 0 && <> · {health.estimated_count} series estimated</>}
               </div>
             </Link>
           )}

@@ -1,24 +1,28 @@
 "use client";
 
-import { CalendarCheck2, CircleAlert, CircleCheck, Clock, Database, Loader2, Lock, PenLine, RefreshCw } from "lucide-react";
+import { CalendarCheck2, CircleAlert, CircleCheck, Clock, Loader2, Lock, PenLine, RefreshCw, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/components/ApiProvider";
 import Sparkline from "@/components/charts/Sparkline";
 import { Callout, PageHeader, StatTile } from "@/components/ui";
 import { unwrap, type MacroHistory, type MacroStatus, type RefreshResponse } from "@/lib/api";
-import { monthLabel, num } from "@/lib/format";
+import { dateTime, monthLabel, num } from "@/lib/format";
 
-const AUTO = new Set(["usd_lkr"]);
+/** Series refreshed automatically from public APIs (IMF, Ceylon Petroleum Corporation, open.er-api). */
+const AUTO = new Set(["ccpi_yoy_pct", "usd_lkr", "gdp_growth_total", "diesel_rs_l", "petrol92_rs_l"]);
 const DECIMALS: Record<string, number> = { tourist_arrivals: 0, usd_lkr: 1, awpr_pct: 2, power_cut_hours: 1 };
 
 export default function MacroPanel({ initialStatus, initialHistory, isAdmin }: { initialStatus: MacroStatus; initialHistory: MacroHistory; isAdmin: boolean }) {
   const api = useApi();
   const [status, setStatus] = useState(initialStatus);
   const [history, setHistory] = useState(initialHistory);
-  const [refresh, setRefresh] = useState<RefreshResponse | null>(null);
+  const [refresh, setRefresh] = useState<RefreshResponse | null>(initialStatus.last_refresh ?? null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [form, setForm] = useState({ series: initialStatus.behind_latest[0]?.series ?? "ccpi_yoy_pct", period: "", value: "", source: "" });
+  const firstManual = initialStatus.estimated.find((e) => !AUTO.has(e.series))?.series ?? "awpr_pct";
+  const [form, setForm] = useState({ series: firstManual, period: "", value: "", source: "" });
+  const labelOf = (series?: string | null) =>
+    series === "rainfall" ? "District rainfall" : (status.series.find((x) => x.series === series)?.label ?? series ?? "Source");
 
   async function reload() {
     const [s, h] = await Promise.all([unwrap(api.GET("/macro/status")), unwrap(api.GET("/macro/history", { params: { query: { months: 48 } } }))]);
@@ -75,48 +79,84 @@ export default function MacroPanel({ initialStatus, initialHistory, isAdmin }: {
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatTile label="Assessments use" icon={CalendarCheck2} value={monthLabel(status.complete_period)} sub="Latest month in which every series is published" />
-        <StatTile label="Latest data" icon={Database} value={monthLabel(status.latest_period)} sub="Newest month of any series" />
         <StatTile
-          label="Series to update"
-          icon={Clock}
-          value={status.behind_latest.length}
-          sub={status.behind_latest.length ? `Needed to move assessments to ${monthLabel(status.latest_period)}` : "Everything is current"}
+          label="Assessments use"
+          icon={CalendarCheck2}
+          value={monthLabel(status.scoring_period)}
+          sub="Last full month with published data"
+        />
+        <StatTile
+          label="Estimated series"
+          icon={Wand2}
+          value={`${status.estimated.length} of ${status.series.length}`}
+          sub={status.estimated.length ? `Not yet published for ${monthLabel(status.scoring_period)}` : "Every series published"}
+        />
+        <StatTile
+          label="Last automatic update"
+          icon={RefreshCw}
+          value={refresh?.at ? dateTime(refresh.at) : "Not run yet"}
+          sub={`${AUTO.size} series and rainfall update every 12 hours`}
         />
       </div>
 
-      {status.behind_latest.length > 0 && (
+      {status.estimated.length > 0 && (
         <div className="mt-4">
-          <Callout tone="amber" icon={CircleAlert} title={`To score at ${monthLabel(status.latest_period)}, enter these series from official releases`}>
+          <Callout tone="amber" icon={Wand2} title={`Estimated for ${monthLabel(status.scoring_period)}`}>
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {status.behind_latest.map((b) => (
-                <button
-                  key={b.series}
-                  type="button"
-                  disabled={!isAdmin}
-                  onClick={() => prefill(b.series, b.last)}
-                  className="rounded-md bg-white px-2 py-0.5 text-xs ring-1 ring-amber-200 enabled:hover:bg-amber-100"
-                >
-                  {b.label} <span className="text-amber-700/70">last {monthLabel(b.last)}</span>
-                </button>
-              ))}
+              {status.estimated.map((b) => {
+                const manual = !AUTO.has(b.series);
+                return (
+                  <button
+                    key={b.series}
+                    type="button"
+                    disabled={!isAdmin || !manual}
+                    onClick={() => prefill(b.series, b.last)}
+                    title={manual ? "Enter the official figure" : "Updates automatically when the source publishes it"}
+                    className="rounded-md bg-white px-2 py-0.5 text-xs ring-1 ring-amber-200 enabled:hover:bg-amber-100"
+                  >
+                    {b.label}{" "}
+                    <span className="text-amber-700/70">
+                      {b.method}, last {monthLabel(b.last)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <p className="pt-1 text-xs text-amber-800/80">
-              Scoring stops at the last complete month on purpose: carrying old values forward would make the model&apos;s 12-month change
-              features invent movements that never happened.
+              Seasonal series (tourist arrivals, exports, remittances) use the same month last year times their recent growth; the others are
+              interpolated or carry their last published value. Reports mark every estimate. Entering the official figure replaces it.
             </p>
           </Callout>
         </div>
       )}
 
       {refresh && (
-        <div className="mt-4 space-y-2">
-          {refresh.results.map((r, i) => (
-            <Callout key={i} tone={r.ok ? "blue" : "red"} icon={r.ok ? CircleCheck : CircleAlert} title={r.ok ? `Updated ${r.series}` : `Failed: ${r.source}`}>
-              {r.ok ? (r.months ? `${r.months} · ${r.values_written} values` : `${monthLabel(r.period ?? "")}: ${num(r.value ?? 0)}`) : r.error}
-            </Callout>
-          ))}
-        </div>
+        <section className="card mt-4">
+          <h2 className="card-title">
+            {refresh.automatic ? "Last automatic update" : "Update results"}
+            {refresh.at && <span className="ml-2 text-xs font-normal text-slate-500">{dateTime(refresh.at)}</span>}
+          </h2>
+          <ul className="mt-3 divide-y divide-slate-100 text-sm">
+            {refresh.results.map((r, i) => (
+              <li key={i} className="flex items-start gap-2 py-1.5">
+                {r.ok ? (
+                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0aac23]" aria-label="ok" />
+                ) : (
+                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#dc3c3d]" aria-label="failed" />
+                )}
+                <span className="w-56 shrink-0 text-slate-800">{labelOf(r.series)}</span>
+                <span className="min-w-0 text-slate-600">
+                  {r.ok
+                    ? r.values_written
+                      ? `${r.months ?? monthLabel(r.period ?? "")} · ${r.values_written} value${r.values_written === 1 ? "" : "s"}`
+                      : "No new values"
+                    : r.error}
+                  {r.source && <span className="block truncate text-[11px] text-slate-400">{r.source}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -129,20 +169,31 @@ export default function MacroPanel({ initialStatus, initialHistory, isAdmin }: {
                 </h2>
                 <div className="text-[11px] text-slate-500">{s.publisher}</div>
               </div>
-              {AUTO.has(s.series) ? (
-                <span className="shrink-0 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-700 ring-1 ring-inset ring-brand-100">Live</span>
-              ) : s.stale ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
-                  <Clock className="h-3 w-3" aria-hidden /> {s.months_stale} mo old
-                </span>
-              ) : (
-                <span className="shrink-0 rounded-md bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-500 ring-1 ring-inset ring-slate-200">Manual</span>
-              )}
+              <div className="flex shrink-0 gap-1">
+                {s.estimated && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+                    title={`${monthLabel(status.scoring_period)} uses ${num(s.value)} (${s.estimate_method})`}
+                  >
+                    <Clock className="h-3 w-3" aria-hidden /> Estimated
+                  </span>
+                )}
+                {AUTO.has(s.series) ? (
+                  <span className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-700 ring-1 ring-inset ring-brand-100">Auto</span>
+                ) : (
+                  <span className="rounded-md bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-500 ring-1 ring-inset ring-slate-200">Manual</span>
+                )}
+              </div>
             </div>
             <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tracking-tight tabular">{num(s.value)}</span>
+              <span className="text-2xl font-semibold tracking-tight tabular">{num(s.published_value)}</span>
               <span className="text-xs text-slate-500">{monthLabel(s.period)}</span>
             </div>
+            {s.estimated && (
+              <div className="text-[11px] text-amber-800">
+                {monthLabel(status.scoring_period)} estimate: {num(s.value)} ({s.estimate_method})
+              </div>
+            )}
             <div className="mt-3">
               <Sparkline label={s.label} values={history.series[s.series] ?? []} periods={history.periods} decimals={DECIMALS[s.series] ?? 1} height={48} />
             </div>

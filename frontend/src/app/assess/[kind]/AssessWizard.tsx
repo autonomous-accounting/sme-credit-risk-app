@@ -42,12 +42,12 @@ const SECTION_META: Record<string, { icon: LucideIcon; description: (k: Kind) =>
 
 const blankMonth = (): RepaymentMonth => ({ paid_share: 1, days_past_due: 0, on_moratorium: false });
 
-/** Months available for back-dated scoring, newest first (the training data starts in 2016). */
-function monthsBack(complete: string | null) {
-  if (!complete) return [];
-  const [y, m] = complete.split("-").map(Number);
+/** Months available for scoring, from the current month back to 2016 (where the training data starts). */
+function monthsBack() {
+  const now = new Date();
+  const [y, m] = [now.getUTCFullYear(), now.getUTCMonth() + 1];
   const out: string[] = [];
-  for (let i = 1; i <= 120; i++) {
+  for (let i = 0; i <= 132; i++) {
     const d = new Date(Date.UTC(y, m - 1 - i, 1));
     if (d.getUTCFullYear() < 2016) break;
     out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
@@ -63,7 +63,7 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
   const api = useApi();
   const router = useRouter();
   const [spec, setSpec] = useState<FormSpec | null>(null);
-  const [complete, setComplete] = useState<string | null>(null);
+  const [latest, setLatest] = useState<string | null>(null);
   const [values, setValues] = useState<Values>({});
   const [history, setHistory] = useState<RepaymentMonth[]>(() => Array.from({ length: 12 }, blankMonth));
   const [period, setPeriod] = useState("");
@@ -78,7 +78,7 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
       .then(setSpec)
       .catch((e: Error) => setError(e.message));
     unwrap(api.GET("/health"))
-      .then((h) => setComplete(h.macro_complete))
+      .then((h) => setLatest(h.scoring_period))
       .catch(() => undefined);
   }, [api, kind]);
 
@@ -214,15 +214,15 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
               <CalendarDays className="h-3.5 w-3.5" aria-hidden /> Scoring month
             </span>
             <select className="input !w-60 !py-2" value={period} onChange={(e) => setPeriod(e.target.value)} aria-describedby="period-help">
-              <option value="">Latest complete{complete ? ` (${monthLabel(complete)})` : ""}</option>
-              {monthsBack(complete).map((m) => (
+              <option value="">Latest{latest ? ` (${monthLabel(latest)})` : ""}</option>
+              {monthsBack().map((m) => (
                 <option key={m} value={m}>
                   {monthLabel(m)}
                 </option>
               ))}
             </select>
             <span id="period-help" className="mt-1 block text-[11px] text-slate-500">
-              {period ? "Back-dated: uses economic data for that month" : "Uses the newest month with every series published"}
+              {period ? "Uses economic data for that month" : "Last full month"}; unpublished series are estimated and flagged
             </span>
           </label>
           <button type="button" className="btn btn-secondary mb-5" onClick={loadExample} disabled={!spec}>

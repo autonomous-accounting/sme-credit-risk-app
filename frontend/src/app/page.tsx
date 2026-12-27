@@ -59,14 +59,14 @@ export default async function Dashboard() {
         <StatTile
           label="Scoring month"
           icon={CalendarClock}
-          value={monthLabel(macro.complete_period)}
+          value={monthLabel(macro.scoring_period)}
           sub={
-            macro.behind_latest.length ? (
+            macro.estimated.length ? (
               <span className="text-amber-700">
-                {macro.behind_latest.length} series behind {monthLabel(macro.latest_period)}
+                {macro.estimated.length} of {macro.series.length} series estimated
               </span>
             ) : (
-              "All series up to date"
+              "Every series published"
             )
           }
           href="/macro"
@@ -159,7 +159,7 @@ export default async function Dashboard() {
               All series
             </Link>
           </div>
-          <p className="mb-4 text-xs text-slate-500">Last 36 months. Model inputs use {monthLabel(macro.complete_period)}.</p>
+          <p className="mb-4 text-xs text-slate-500">Last 36 months. Model inputs use {monthLabel(macro.scoring_period)}.</p>
           <div className="space-y-5">
             {ECONOMY.map((e) => {
               const s = macro.series.find((x) => x.series === e.key);

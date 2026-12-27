@@ -178,7 +178,9 @@ export default function Report({ a }: { a: Assessment }) {
       <section className="card mt-4 !p-0">
         <div className="px-5 pb-3 pt-5">
           <h2 className="card-title">Economic conditions used</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Values as of {monthLabel(a.scoring_period)}, with their source and month.</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Values used for {monthLabel(a.scoring_period)}. Series not yet published for that month are estimated and marked.
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -186,7 +188,7 @@ export default function Report({ a }: { a: Assessment }) {
               <tr>
                 <th className="px-5 py-2 font-medium">Series</th>
                 <th className="px-3 py-2 text-right font-medium">Value</th>
-                <th className="px-3 py-2 font-medium">Month</th>
+                <th className="px-3 py-2 font-medium">Last published</th>
                 <th className="px-3 py-2 font-medium">Status</th>
                 <th className="px-5 py-2 font-medium">Source</th>
               </tr>
@@ -196,14 +198,20 @@ export default function Report({ a }: { a: Assessment }) {
                 <tr key={m.series} className="border-b border-slate-100 last:border-0">
                   <td className="px-5 py-2 text-slate-800">{m.label}</td>
                   <td className="px-3 text-right font-medium tabular">{num(m.value)}</td>
-                  <td className="px-3 text-slate-600">{monthLabel(m.period)}</td>
+                  <td className="px-3 text-slate-600">
+                    {monthLabel(m.period)}
+                    {m.estimated && <span className="text-xs text-slate-400"> ({num(m.published_value)})</span>}
+                  </td>
                   <td className="px-3">
-                    {m.months_stale > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800 ring-1 ring-inset ring-amber-200">
-                        <Info className="h-3 w-3" aria-hidden /> Carried forward
+                    {m.estimated ? (
+                      <span
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800 ring-1 ring-inset ring-amber-200"
+                        title={`Not yet published for ${monthLabel(a.scoring_period)}; ${m.estimate_method ?? "estimated"} from ${monthLabel(m.period)}`}
+                      >
+                        <Info className="h-3 w-3" aria-hidden /> Estimated · {m.estimate_method}
                       </span>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Current</span>
+                      <span className="text-[11px] text-slate-400">Published</span>
                     )}
                   </td>
                   <td className="max-w-[22rem] truncate px-5 text-xs text-slate-500" title={m.source}>
