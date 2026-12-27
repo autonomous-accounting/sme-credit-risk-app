@@ -28,7 +28,9 @@ Banker form (Next.js) ──► FastAPI backend ──► feature pipeline ─�
 | **Feature pipeline** | `backend/app/features.py` is a port of the research transforms. `tests/test_parity.py` proves the app reproduces the research models' predictions exactly, from raw inputs and stored macro data. |
 | **Explanations** | Exact TreeSHAP contributions from XGBoost and LightGBM, scaled through the calibrator, so the contributions plus the base value equal the calibrated log-odds (also tested). Reason text comes from fixed templates, never from a language model. |
 | **Macro data** | Every value carries its source and timestamp. Series older than 3 months are carried forward and flagged on the report. Fetchers send only coordinates and currency codes, never borrower data. |
-| **Audit** | Every assessment is stored with its inputs, macro snapshot, model version and result. |
+| **Audit** | Every assessment is stored with its inputs, macro snapshot, model version, result and the banker who ran it. |
+| **Sign-in** | Clerk. The frontend signs bankers in; the backend verifies every request's Clerk session token itself (`backend/app/auth.py`), so the API is protected on its own. Roles: credit officer (assess, view) and administrator (also updates economic data). |
+| **API contract** | Every endpoint has a typed response model (`backend/app/schemas.py`). The frontend's TypeScript types are generated from the OpenAPI schema, so a mismatch fails the frontend build, and `tests/test_contract.py` fails if the schema file is stale. |
 
 ## Run locally
 
@@ -39,7 +41,7 @@ cd backend
 python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000           # API docs at http://localhost:8000/docs
-python -m pytest                                    # parity, feature and API tests
+python -m pytest                                    # parity, feature, API, auth and contract tests
 ```
 
 Frontend (Node 20+):
@@ -50,7 +52,29 @@ npm install
 npm run dev                                         # http://localhost:3000
 ```
 
-Set `NEXT_PUBLIC_API_URL` if the API is not at `http://localhost:8000`. Set `ADMIN_TOKEN` on the backend to protect the macro-update endpoints; clients then send it in the `X-Admin-Token` header.
+Copy `.env.example` to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL` if the API is not at `http://localhost:8000`.
+
+Without Clerk keys both sides run as a **local demo**: no sign-in, every request acts as an administrator, and a banner says so.
+
+### Sign-in with Clerk
+
+1. Create a Clerk application (email or your bank's SSO). Under **Sessions → Customize session token**, add:
+   ```json
+   {"metadata": "{{user.public_metadata}}", "email": "{{user.primary_email_address}}", "name": "{{user.full_name}}"}
+   ```
+2. Give administrators the public metadata `{"role": "admin"}`. Everyone else is a credit officer.
+3. Frontend (`frontend/.env.local`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in`.
+4. Backend (environment): `CLERK_PUBLISHABLE_KEY` (the same publishable key; the issuer is derived from it), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000` (your frontend origins) and, in production, `APP_ENV=production`, which refuses to start without Clerk.
+
+Clerk holds only banker logins. No borrower data is sent to Clerk.
+
+### When the API changes
+
+```bash
+cd backend && python scripts/export_openapi.py      # writes frontend/openapi.json
+cd ../frontend && npm run gen:api                   # regenerates src/lib/api-schema.ts
+npm run build                                       # type errors show every place the frontend must follow
+```
 
 ## Updating the models
 
@@ -65,7 +89,6 @@ This writes a new versioned folder under `backend/bundles/`. The parity test mus
 ## Not yet built
 
 These are required before any real-bank pilot:
-- user accounts and roles;
 - a PostgreSQL audit store;
 - a PDF export (the report page prints to PDF from the browser);
 - deployment;
