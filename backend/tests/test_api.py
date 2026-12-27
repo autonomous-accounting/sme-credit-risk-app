@@ -1,3 +1,7 @@
+import datetime as dt
+
+import pandas as pd
+
 def test_health_and_models(client):
     h = client.get("/health").json()
     assert h["status"] == "ok" and h["bundle_version"] == "s2-2026.01"
@@ -44,15 +48,33 @@ def test_manual_macro_entry_is_recorded_with_source(client):
     assert awpr["period"] == "2025-12" and awpr["months_stale"] == 1
 
 
-def test_scoring_uses_the_last_complete_macro_month_and_refuses_later_months(client):
+def test_scoring_estimates_unpublished_series_and_flags_them(client):
     ex = client.get("/examples/application").json()
     client.put("/macro/national", json={"period": "2026-02", "series": "usd_lkr", "value": 300.0, "source": "test"})
     h = client.get("/health").json()
-    assert h["macro_complete"] == "2025-12"
+    assert h["macro_complete"] == "2025-12" and h["scoring_period"] == "2026-02" and h["estimated_count"] > 0
     r = client.post("/assess/application", json={"inputs": ex}).json()
-    assert r["scoring_period"] == "2025-12" and any("complete to 2025-12" in w for w in r["warnings"])
-    bad = client.post("/assess/application", json={"inputs": ex, "scoring_period": "2026-02"})
-    assert bad.status_code == 422 and "Inflation" in bad.json()["detail"]
+    assert r["scoring_period"] == "2026-02"
+    assert any("so estimated" in w and "Lending rate (AWPR, %) (carried forward from 2025-12)" in w for w in r["warnings"])
+    awpr = next(m for m in r["macro"] if m["series"] == "awpr_pct")
+    assert awpr["estimated"] and awpr["estimate_method"] == "carried forward"
+    fx = next(m for m in r["macro"] if m["series"] == "usd_lkr")
+    assert not fx["estimated"] and fx["value"] == 300.0
+    nxt = str(pd.Period(dt.date.today(), "M") + 1)
+    bad = client.post("/assess/application", json={"inputs": ex, "scoring_period": nxt})
+    assert bad.status_code == 422 and "future" in bad.json()["detail"]
+
+
+def test_refresh_reports_each_source(client, monkeypatch):
+    from app import macro, main
+    monkeypatch.setattr(macro, "refresh_all", lambda store: [
+        {"ok": True, "series": "ccpi_yoy_pct", "source": "IMF", "months": "nothing new", "values_written": 0},
+        {"ok": False, "series": "diesel_rs_l", "source": "CPC", "error": "timeout"}])
+    r = client.post("/macro/refresh").json()
+    assert [x["ok"] for x in r["results"]] == [True, False] and r["at"] and r["automatic"] is False
+    s = client.get("/macro/status").json()
+    assert s["last_refresh"]["results"][1]["error"] == "timeout"
+    assert {"scoring_period", "estimated"} <= set(s)
 
 
 def test_response_shapes_for_the_frontend(client):
@@ -84,3 +106,20 @@ def test_old_audit_rows_get_sector_and_district(tmp_path):
                   "'Watch (5-15%)', ?, '{}')", (json.dumps({"inputs": {"sme_sector": "Tourism and Hospitality", "district": "Galle"}}),))
     rows = Service(BACKEND / "bundles" / "s2-2026.01", tmp_path).recent()
     assert rows[0]["sector"] == "Tourism and Hospitality" and rows[0]["district"] == "Galle" and rows[0]["assessed_by"] is None
+
+
+def test_reports_saved_before_estimates_still_load(client):
+    import json
+    import sqlite3
+    from app import main
+    ex = client.get("/examples/application").json()
+    r = client.post("/assess/application", json={"inputs": ex}).json()
+    with sqlite3.connect(main.service().audit_db) as c:
+        res = json.loads(c.execute("SELECT result FROM assessments WHERE id = ?", (r["id"],)).fetchone()[0])
+        for m in res["macro"]:
+            for k in ("published_value", "origin", "estimated", "estimate_method"):
+                m.pop(k)
+        c.execute("UPDATE assessments SET result = ? WHERE id = ?", (json.dumps(res), r["id"]))
+    old = client.get(f"/assessments/{r['id']}")
+    assert old.status_code == 200
+    assert any(m["estimated"] and m["estimate_method"] == "carried forward" for m in old.json()["macro"])

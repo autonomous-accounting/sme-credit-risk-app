@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
+os.environ["MACRO_REFRESH_HOURS"] = "0"  # tests never call the public APIs
 sys.path.insert(0, str(BACKEND))
 
 

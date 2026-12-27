@@ -273,6 +273,17 @@
             "title": "Last",
             "type": "string"
           },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
           "series": {
             "title": "Series",
             "type": "string"
@@ -551,12 +562,20 @@
             "title": "Bundle Version",
             "type": "string"
           },
+          "estimated_count": {
+            "title": "Estimated Count",
+            "type": "integer"
+          },
           "macro_complete": {
             "title": "Macro Complete",
             "type": "string"
           },
           "macro_latest": {
             "title": "Macro Latest",
+            "type": "string"
+          },
+          "scoring_period": {
+            "title": "Scoring Period",
             "type": "string"
           },
           "status": {
@@ -569,6 +588,8 @@
           "bundle_version",
           "macro_latest",
           "macro_complete",
+          "scoring_period",
+          "estimated_count",
           "auth_enabled"
         ],
         "title": "Health",
@@ -610,6 +631,21 @@
       },
       "MacroSeries": {
         "properties": {
+          "estimate_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Method"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -618,9 +654,17 @@
             "title": "Months Stale",
             "type": "integer"
           },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
           "period": {
             "title": "Period",
             "type": "string"
+          },
+          "published_value": {
+            "title": "Published Value",
+            "type": "number"
           },
           "publisher": {
             "title": "Publisher",
@@ -652,11 +696,14 @@
           "label",
           "publisher",
           "value",
+          "published_value",
           "period",
           "source",
+          "origin",
           "recorded_at",
           "months_stale",
-          "stale"
+          "stale",
+          "estimated"
         ],
         "title": "MacroSeries",
         "type": "object"
@@ -674,8 +721,29 @@
             "title": "Complete Period",
             "type": "string"
           },
+          "estimated": {
+            "items": {
+              "$ref": "#/components/schemas/BehindSeries"
+            },
+            "title": "Estimated",
+            "type": "array"
+          },
+          "last_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "latest_period": {
             "title": "Latest Period",
+            "type": "string"
+          },
+          "scoring_period": {
+            "title": "Scoring Period",
             "type": "string"
           },
           "series": {
@@ -689,8 +757,10 @@
         "required": [
           "latest_period",
           "complete_period",
+          "scoring_period",
           "series",
-          "behind_latest"
+          "behind_latest",
+          "estimated"
         ],
         "title": "MacroStatus",
         "type": "object"
@@ -846,6 +916,22 @@
       },
       "RefreshResponse": {
         "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
           "latest_period": {
             "title": "Latest Period",
             "type": "string"
@@ -1115,7 +1201,7 @@
   },
   "info": {
     "title": "SME Credit Risk API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -33,6 +33,8 @@ class Health(BaseModel):
     bundle_version: str
     macro_latest: str
     macro_complete: str
+    scoring_period: str
+    estimated_count: int
     auth_enabled: bool
 
 
@@ -96,11 +98,15 @@ class MacroSeries(BaseModel):
     label: str
     publisher: str
     value: float
+    published_value: float
     period: str
     source: str
+    origin: str
     recorded_at: str
     months_stale: int
     stale: bool
+    estimated: bool
+    estimate_method: str | None = None
 
 
 class ModelRef(BaseModel):
@@ -169,13 +175,17 @@ class BehindSeries(BaseModel):
     series: str
     label: str
     last: str
+    method: str | None = None
 
 
 class MacroStatus(BaseModel):
     latest_period: str
     complete_period: str
+    scoring_period: str
     series: list[MacroSeries]
     behind_latest: list[BehindSeries]
+    estimated: list[BehindSeries]
+    last_refresh: "RefreshResponse | None" = None
 
 
 class MacroHistory(BaseModel):
@@ -197,7 +207,12 @@ class RefreshResult(BaseModel):
 class RefreshResponse(BaseModel):
     results: list[RefreshResult]
     latest_period: str
+    at: str | None = None
+    automatic: bool = False
 
 
 class Ok(BaseModel):
     ok: bool
+
+
+MacroStatus.model_rebuild()

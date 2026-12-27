@@ -309,6 +309,8 @@ export interface components {
             label: string;
             /** Last */
             last: string;
+            /** Method */
+            method?: string | null;
             /** Series */
             series: string;
         };
@@ -405,10 +407,14 @@ export interface components {
             auth_enabled: boolean;
             /** Bundle Version */
             bundle_version: string;
+            /** Estimated Count */
+            estimated_count: number;
             /** Macro Complete */
             macro_complete: string;
             /** Macro Latest */
             macro_latest: string;
+            /** Scoring Period */
+            scoring_period: string;
             /** Status */
             status: string;
         };
@@ -423,12 +429,20 @@ export interface components {
         };
         /** MacroSeries */
         MacroSeries: {
+            /** Estimate Method */
+            estimate_method?: string | null;
+            /** Estimated */
+            estimated: boolean;
             /** Label */
             label: string;
             /** Months Stale */
             months_stale: number;
+            /** Origin */
+            origin: string;
             /** Period */
             period: string;
+            /** Published Value */
+            published_value: number;
             /** Publisher */
             publisher: string;
             /** Recorded At */
@@ -448,8 +462,13 @@ export interface components {
             behind_latest: components["schemas"]["BehindSeries"][];
             /** Complete Period */
             complete_period: string;
+            /** Estimated */
+            estimated: components["schemas"]["BehindSeries"][];
+            last_refresh?: components["schemas"]["RefreshResponse"] | null;
             /** Latest Period */
             latest_period: string;
+            /** Scoring Period */
+            scoring_period: string;
             /** Series */
             series: components["schemas"]["MacroSeries"][];
         };
@@ -511,6 +530,13 @@ export interface components {
         };
         /** RefreshResponse */
         RefreshResponse: {
+            /** At */
+            at?: string | null;
+            /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
             /** Latest Period */
             latest_period: string;
             /** Results */

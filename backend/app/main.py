@@ -1,5 +1,9 @@
 """FastAPI entry point. Run: uvicorn app.main:app --reload (from backend/)."""
+import datetime as dt
+import logging
 import os
+import threading
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -17,7 +21,45 @@ BACKEND = Path(__file__).resolve().parents[1]
 BUNDLE_DIR = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.01"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", BACKEND / "var"))
 
-app = FastAPI(title="SME Credit Risk API", version="0.2.0")
+log = logging.getLogger("sme-credit-risk")
+_refresh_lock = threading.Lock()
+_last_refresh: dict | None = None
+
+
+def run_refresh(automatic: bool = False) -> dict:
+    """Fetch every public source once. Serialised so a manual refresh never overlaps the automatic one."""
+    global _last_refresh
+    with _refresh_lock:
+        s = service()
+        results = macro_mod.refresh_all(s.macro)
+        _last_refresh = {"results": results, "latest_period": str(s.macro.latest_period()),
+                         "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "automatic": automatic}
+    return _last_refresh
+
+
+def _refresh_loop(hours: float, stop: threading.Event):
+    while not stop.is_set():
+        try:
+            r = run_refresh(automatic=True)
+            failed = [x.get("series") for x in r["results"] if not x["ok"]]
+            log.info("macro refresh done; failed: %s", failed or "none")
+        except Exception:  # keep the loop alive; the next run may succeed
+            log.exception("macro refresh failed")
+        stop.wait(hours * 3600)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Refresh public macro data on start-up and every MACRO_REFRESH_HOURS (default 12; 0 turns it off)."""
+    hours = float(os.environ.get("MACRO_REFRESH_HOURS", "12"))
+    stop = threading.Event()
+    if hours > 0:
+        threading.Thread(target=_refresh_loop, args=(hours, stop), daemon=True, name="macro-refresh").start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="SME Credit Risk API", version="0.3.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -40,8 +82,10 @@ current_user, require_admin = make_dependencies(lambda: auth())
 @app.get("/health", response_model=Health)
 def health():
     s = service()
+    at = s.macro.scoring_default()
     return {"status": "ok", "bundle_version": s.manifest["version"], "macro_latest": str(s.macro.latest_period()),
-            "macro_complete": str(s.macro.complete_period()), "auth_enabled": auth().enabled}
+            "macro_complete": str(s.macro.complete_period()), "scoring_period": str(at),
+            "estimated_count": len(s.macro.estimated(at)), "auth_enabled": auth().enabled}
 
 
 @app.get("/me", response_model=Me)
@@ -97,8 +141,10 @@ def stats(_: User = Depends(current_user)):
 @app.get("/macro/status", response_model=MacroStatus)
 def macro_status(_: User = Depends(current_user)):
     s = service()
+    at = s.macro.scoring_default()
     return {"latest_period": str(s.macro.latest_period()), "complete_period": str(s.macro.complete_period()),
-            "series": s.macro.status(), "behind_latest": s.macro.behind(s.macro.latest_period())}
+            "scoring_period": str(at), "series": s.macro.status(at), "behind_latest": s.macro.behind(s.macro.latest_period()),
+            "estimated": s.macro.estimated(at), "last_refresh": _last_refresh}
 
 
 @app.get("/macro/history", response_model=MacroHistory)
@@ -108,19 +154,13 @@ def macro_history(months: int = Query(36, ge=6, le=132), _: User = Depends(curre
 
 @app.post("/macro/refresh", response_model=RefreshResponse)
 def macro_refresh(_: User = Depends(require_admin)):
-    s, out = service(), []
-    for f in (macro_mod.fetch_usd_lkr, macro_mod.fetch_rainfall):
-        try:
-            out.append({"ok": True, **f(s.macro)})
-        except Exception as e:  # report each source separately; one failure should not block the other
-            out.append({"ok": False, "source": f.__name__, "error": str(e)[:300]})
-    return {"results": out, "latest_period": str(s.macro.latest_period())}
+    return run_refresh()
 
 
 @app.put("/macro/national", response_model=Ok)
 def macro_set(v: MacroValue, _: User = Depends(require_admin)):
     try:
         service().macro.set_national(v.period, v.series, v.value, v.source)
-    except KeyError as e:
+    except (KeyError, ValueError) as e:
         raise HTTPException(422, str(e))
     return {"ok": True}

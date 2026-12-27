@@ -74,12 +74,10 @@ class Service:
             needed = [c for c in b.cols if c.startswith(SUMMARY_PREFIXES)]
             if any(c not in row for c in needed):
                 raise InputError("behavioural assessment needs a repayment_history or the repayment summary fields")
-        complete = self.macro.complete_period()
-        scoring = pd.Period(period, "M") if period else complete
-        if scoring > complete:
-            missing = self.macro.behind(scoring)
-            raise InputError(f"Macro data is complete only to {complete}. Enter these series for {scoring} first: "
-                             + ", ".join(f"{m['label']} (last {m['last']})" for m in missing))
+        now = pd.Period(dt.date.today(), "M")
+        scoring = pd.Period(period, "M") if period else self.macro.scoring_default()
+        if scoring > now:
+            raise InputError(f"Cannot score {scoring}: it is in the future (latest allowed month is {now}).")
         nat_raw, last_real = self.macro.national_wide(scoring)
         nat = national_macro_features(nat_raw)
         X = build_frame(kind, row, scoring, nat, self.macro.rainfall(), self.category_order, b.cols)
@@ -89,14 +87,11 @@ class Service:
         full_row = X.iloc[0].to_dict() | {k: v for k, v in row.items() if k not in X.columns}
         expl = explain(contrib, full_row)
         macro_status = self.macro.status(scoring)
-        latest = self.macro.latest_period()
-        if latest > scoring:
-            warnings.append(f"Macro data is complete to {scoring}, so the model uses that month. Newer values exist for some "
-                            f"series (up to {latest}) and will be used once every series is updated.")
-        quarterly = [m for m in macro_status if m["months_stale"] > 0]
-        if quarterly:
-            warnings.append("Carried forward from their last release (published quarterly or with a lag): "
-                            + ", ".join(f"{m['label']} ({m['period']})" for m in quarterly))
+        est = [m for m in macro_status if m["estimated"]]
+        if est:
+            warnings.append(f"Not yet published for {scoring}, so estimated: "
+                            + "; ".join(f"{m['label']} ({m['estimate_method']} from {m['period']})" for m in est)
+                            + ". An analyst can replace any estimate with the official figure on the Economic data page.")
         rain_month = district_rain_features(self.macro.rainfall(), row["district"], scoring)["rainfall_month"]
         if rain_month is None:
             warnings.append(f"No recent rainfall data for {row['district']}; the model treated rainfall as missing.")
@@ -168,7 +163,15 @@ class Service:
     def get(self, assessment_id: str) -> dict | None:
         with sqlite3.connect(self.audit_db) as c:
             r = c.execute("SELECT result FROM assessments WHERE id = ?", (assessment_id,)).fetchone()
-        return json.loads(r[0]) if r else None
+        if not r:
+            return None
+        res = json.loads(r[0])
+        for m in res.get("macro", []):  # saved before estimates were tracked: lagging values were carried forward
+            m.setdefault("published_value", m["value"])
+            m.setdefault("origin", "seed" if m.get("source", "").startswith("Research reference") else "manual")
+            m.setdefault("estimated", m.get("months_stale", 0) > 0)
+            m.setdefault("estimate_method", "carried forward" if m["estimated"] else None)
+        return res
 
     def recent(self, limit: int = 50, kind: str | None = None, tier: str | None = None, q: str | None = None) -> list[dict]:
         sql = ("SELECT id, created_at, kind, model_version, scoring_period, pd, tier, sector, district, user_name "
