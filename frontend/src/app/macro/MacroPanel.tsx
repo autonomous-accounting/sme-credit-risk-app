@@ -9,7 +9,7 @@ import { unwrap, type MacroHistory, type MacroStatus, type RefreshResponse } fro
 import { dateTime, monthLabel, num } from "@/lib/format";
 
 /** Series refreshed automatically from public APIs (IMF, Ceylon Petroleum Corporation, open.er-api). */
-const AUTO = new Set(["ccpi_yoy_pct", "usd_lkr", "gdp_growth_total", "diesel_rs_l", "petrol92_rs_l"]);
+const AUTO = new Set(["ccpi_yoy_pct", "usd_lkr", "gdp_growth_total", "exports_usd_mn", "diesel_rs_l", "petrol92_rs_l"]);
 const DECIMALS: Record<string, number> = { tourist_arrivals: 0, usd_lkr: 1, awpr_pct: 2, power_cut_hours: 1 };
 
 export default function MacroPanel({ initialStatus, initialHistory, isAdmin }: { initialStatus: MacroStatus; initialHistory: MacroHistory; isAdmin: boolean }) {

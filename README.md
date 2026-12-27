@@ -7,7 +7,7 @@ A decision-support web app for Sri Lankan bank credit officers. It scores:
 
 It returns a 12-month probability of default (90+ days past due), a risk tier, a suggested action and the reasons behind the score.
 
-Live macro data feeds into the models alongside the borrower's data. Inflation, GDP growth, USD/LKR, fuel prices and district rainfall update automatically from public APIs; the other series (lending rate, tourist arrivals, exports, remittances and so on) are entered by an analyst with the source cited, and estimated and flagged until they are.
+Live macro data feeds into the models alongside the borrower's data. Inflation, GDP growth, USD/LKR, exports, fuel prices and district rainfall update automatically from public APIs; the other series (lending rate, tourist arrivals, remittances and so on) are entered by an analyst with the source cited, and estimated and flagged until they are.
 
 > **Status: pilot / demonstration.** The models were trained on a simulated Sri Lankan SME loan book driven by real macro data (research repo `SME-credit-risk-predictor`, tag `results-v2`, Study 2). They have **not** been validated on real bank data and must not be used for real lending decisions until they are. See each model card in `backend/bundles/*/*/MODEL_CARD.md`.
 
@@ -17,9 +17,9 @@ Live macro data feeds into the models alongside the borrower's data. Inflation, 
 Banker form (Next.js) ──► FastAPI backend ──► feature pipeline ──► model bundle ──► PD, tier, reasons
                                │                    ▲
                                ▼                    │
-                         audit log (SQLite)    macro store (SQLite) ◄── IMF SDMX API (CCPI, USD/LKR, real GDP)
+                         audit log (SQLite)    macro store (SQLite) ◄── IMF SDMX API (CCPI, real GDP, exports)
                                                                    ◄── Ceylon Petroleum Corp. feed (diesel, petrol 92)
-                                                                   ◄── open.er-api.com (USD/LKR, current month)
+                                                                   ◄── FRED, Federal Reserve H.10 (USD/LKR)
                                                                    ◄── Open-Meteo ERA5 (district rainfall)
                                                                    ◄── analyst entry (CBSL / SLTDA / CEB)
 ```
