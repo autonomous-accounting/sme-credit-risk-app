@@ -1,10 +1,17 @@
 """Typed request and response models. The frontend's TypeScript types are generated from the OpenAPI schema
 these produce (frontend: npm run gen:api), so a contract change breaks the frontend build, not production."""
+import datetime as dt
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Kind = Literal["application", "behavioural"]
+Decision = Literal["approve", "approve_with_conditions", "refer", "decline",
+                   "no_action", "monitor", "contact_borrower", "restructure", "reduce_exposure"]
+OutcomeStatus = Literal["performing", "defaulted", "repaid", "not_disbursed"]
+MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+NIC = re.compile(r"^(\d{9}[VvXx]|(19|20)\d{10})$")  # old and new Sri Lankan national identity card numbers
 
 
 # ---------------------------------------------------------------------- requests
@@ -15,13 +22,34 @@ class RepaymentMonth(BaseModel):
 
 
 class AssessRequest(BaseModel):
+    loan_ref: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9/_.\-]{2,39}$",
+                          description="The bank's own loan or application number. Never a name or an NIC number.")
     inputs: dict[str, str | float | int | None]
     repayment_history: list[RepaymentMonth] | None = Field(None, max_length=12)
-    scoring_period: str | None = Field(None, pattern=r"^\d{4}-\d{2}$")
+    scoring_period: str | None = Field(None, pattern=MONTH)
+
+    @field_validator("loan_ref")
+    @classmethod
+    def not_an_nic(cls, v: str) -> str:
+        if NIC.match(v):
+            raise ValueError("looks like an NIC number; use the bank's loan or application number")
+        return v
+
+
+class DecisionRequest(BaseModel):
+    decision: Decision
+    reason: str | None = Field(None, max_length=1000)
+
+
+class OutcomeRequest(BaseModel):
+    status: OutcomeStatus
+    observed_on: dt.date = Field(description="Date the loan's status was checked")
+    default_date: dt.date | None = Field(None, description="Date the loan reached 90 days past due")
+    note: str | None = Field(None, max_length=1000)
 
 
 class MacroValue(BaseModel):
-    period: str = Field(pattern=r"^\d{4}-\d{2}$")
+    period: str = Field(pattern=MONTH)
     series: str
     value: float
     source: str = Field(min_length=3)
@@ -40,9 +68,10 @@ class Health(BaseModel):
 
 class Me(BaseModel):
     id: str
-    role: Literal["officer", "admin"]
+    role: Literal["officer", "manager", "admin"]
     name: str | None = None
     email: str | None = None
+    branch: str | None = None
     auth_enabled: bool
 
 
@@ -120,8 +149,29 @@ class UserRef(BaseModel):
     name: str | None = None
 
 
+class DecisionRecord(BaseModel):
+    decision: Decision
+    override: bool
+    reason: str | None = None
+    recorded_at: str
+    recorded_by: str | None = None
+
+
+class OutcomeRecord(BaseModel):
+    status: OutcomeStatus
+    observed_on: str
+    default_date: str | None = None
+    note: str | None = None
+    recorded_at: str
+    recorded_by: str | None = None
+
+
 class Assessment(BaseModel):
     id: str
+    loan_ref: str | None = None
+    in_line_decisions: list[Decision]
+    decisions: list[DecisionRecord]
+    outcomes: list[OutcomeRecord]
     created_at: str
     kind: Kind
     model: ModelRef
@@ -150,6 +200,32 @@ class AssessmentSummary(BaseModel):
     sector: str | None = None
     district: str | None = None
     assessed_by: str | None = None
+    loan_ref: str | None = None
+    branch: str | None = None
+    decision: Decision | None = None
+    outcome: OutcomeStatus | None = None
+
+
+class TierPerformance(BaseModel):
+    tier: str
+    matured: int
+    mean_pd: float | None
+    default_rate: float | None
+
+
+class Performance(BaseModel):
+    assessments: int
+    decided: int
+    overrides: int
+    matured: int = Field(description="Assessments whose 12-month outcome is known")
+    defaults: int
+    mean_pd: float | None
+    default_rate: float | None
+    auc: float | None
+    enough_data: bool
+    min_loans: int
+    min_defaults: int
+    by_tier: list[TierPerformance]
 
 
 class TierCount(BaseModel):

@@ -13,7 +13,10 @@ Configuration (environment):
 Roles come from the user's Clerk public metadata, exposed in the session token by adding this custom claim in
 Clerk (Sessions -> Customize session token):
   {"metadata": "{{user.public_metadata}}", "email": "{{user.primary_email_address}}", "name": "{{user.full_name}}"}
-and setting public metadata {"role": "admin"} on administrators. Everyone else is a credit officer.
+and setting public metadata on each user:
+  {"role": "admin"}                        sees every assessment and maintains the economic data
+  {"role": "manager", "branch": "Galle"}   sees the branch's assessments and records loan outcomes
+  {"branch": "Galle"}                      credit officer: sees only the assessments they ran
 
 Without Clerk configured (local development), every request runs as a local demo administrator and /health
 reports auth as disabled; the frontend shows a banner.
@@ -25,7 +28,7 @@ from dataclasses import dataclass
 import jwt
 from fastapi import Header, HTTPException
 
-ROLES = ("officer", "admin")
+ROLES = ("officer", "manager", "admin")
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,7 @@ class User:
     role: str = "officer"
     name: str | None = None
     email: str | None = None
+    branch: str | None = None
 
     @property
     def is_admin(self) -> bool:
@@ -84,9 +88,11 @@ class ClerkAuth:
         if self.authorized_parties and azp not in self.authorized_parties:
             raise HTTPException(401, "token was issued for a different origin")
         meta = claims.get("metadata") or {}
-        role = meta.get("role") if isinstance(meta, dict) else None
+        meta = meta if isinstance(meta, dict) else {}
+        role, branch = meta.get("role"), meta.get("branch")
         return User(id=claims["sub"], role=role if role in ROLES else "officer",
-                    name=claims.get("name") or None, email=claims.get("email") or None)
+                    name=claims.get("name") or None, email=claims.get("email") or None,
+                    branch=branch.strip() or None if isinstance(branch, str) else None)
 
     def user_from_header(self, authorization: str | None) -> User:
         if not self.enabled:
@@ -108,4 +114,10 @@ def make_dependencies(get_auth):
             raise HTTPException(403, "administrator role required")
         return u
 
-    return current_user, require_admin
+    def require_manager(authorization: str | None = Header(None)) -> User:
+        u = current_user(authorization)
+        if u.role not in ("manager", "admin"):
+            raise HTTPException(403, "manager role required")
+        return u
+
+    return current_user, require_admin, require_manager
