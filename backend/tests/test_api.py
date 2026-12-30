@@ -11,7 +11,7 @@ def test_health_and_models(client):
 
 def test_assess_example_application_returns_pd_tier_and_reasons(client):
     ex = client.get("/examples/application").json()
-    r = client.post("/assess/application", json={"inputs": ex, "scoring_period": "2025-06"})
+    r = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": ex, "scoring_period": "2025-06"})
     assert r.status_code == 200, r.text
     j = r.json()
     assert 0 < j["pd"] < 1 and j["tier"] and j["suggested_action"]
@@ -27,13 +27,13 @@ def test_behavioural_assessment_from_monthly_history(client):
     good = [{"paid_share": 1.0, "days_past_due": 0}] * 12
     bad = [{"paid_share": 1.0, "days_past_due": 0}] * 8 + [{"paid_share": 0.4, "days_past_due": 25},
            {"paid_share": 0.3, "days_past_due": 50}, {"paid_share": 0.2, "days_past_due": 75}, {"paid_share": 0.0, "days_past_due": 85}]
-    p_good = client.post("/assess/behavioural", json={"inputs": ex, "repayment_history": good, "scoring_period": "2025-06"}).json()["pd"]
-    p_bad = client.post("/assess/behavioural", json={"inputs": ex, "repayment_history": bad, "scoring_period": "2025-06"}).json()["pd"]
+    p_good = client.post("/assess/behavioural", json={"loan_ref": "SME-TEST-1", "inputs": ex, "repayment_history": good, "scoring_period": "2025-06"}).json()["pd"]
+    p_bad = client.post("/assess/behavioural", json={"loan_ref": "SME-TEST-1", "inputs": ex, "repayment_history": bad, "scoring_period": "2025-06"}).json()["pd"]
     assert p_bad > 3 * p_good
 
 
 def test_invalid_inputs_are_rejected_with_reasons(client):
-    r = client.post("/assess/application", json={"inputs": {"district": "Atlantis"}})
+    r = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": {"district": "Atlantis"}})
     assert r.status_code == 422 and "district" in r.json()["detail"]
 
 
@@ -53,7 +53,7 @@ def test_scoring_estimates_unpublished_series_and_flags_them(client):
     client.put("/macro/national", json={"period": "2026-02", "series": "usd_lkr", "value": 300.0, "source": "test"})
     h = client.get("/health").json()
     assert h["macro_complete"] == "2025-12" and h["scoring_period"] == "2026-02" and h["estimated_count"] > 0
-    r = client.post("/assess/application", json={"inputs": ex}).json()
+    r = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": ex}).json()
     assert r["scoring_period"] == "2026-02"
     assert any("so estimated" in w and "Lending rate (AWPR, %) (carried forward from 2025-12)" in w for w in r["warnings"])
     awpr = next(m for m in r["macro"] if m["series"] == "awpr_pct")
@@ -61,7 +61,7 @@ def test_scoring_estimates_unpublished_series_and_flags_them(client):
     fx = next(m for m in r["macro"] if m["series"] == "usd_lkr")
     assert not fx["estimated"] and fx["value"] == 300.0
     nxt = str(pd.Period(dt.date.today(), "M") + 1)
-    bad = client.post("/assess/application", json={"inputs": ex, "scoring_period": nxt})
+    bad = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": ex, "scoring_period": nxt})
     assert bad.status_code == 422 and "future" in bad.json()["detail"]
 
 
@@ -85,7 +85,7 @@ def test_response_shapes_for_the_frontend(client):
     h = client.get("/macro/history?months=24").json()
     assert len(h["periods"]) == 24 and "usd_lkr" in h["series"] and len(h["series"]["usd_lkr"]) == 24
     ex = client.get("/examples/behavioural?index=3").json()
-    r = client.post("/assess/behavioural", json={"inputs": ex}).json()
+    r = client.post("/assess/behavioural", json={"loan_ref": "SME-TEST-1", "inputs": ex}).json()
     assert abs(sum(f["contribution"] for f in r["factors"]) + r["base_log_odds"]
                - __import__("math").log(r["pd"] / (1 - r["pd"]))) < 1e-3
     rows = client.get("/assessments", params={"kind": "behavioural", "q": ex["district"][:4]}).json()
@@ -113,8 +113,8 @@ def test_reports_saved_before_estimates_still_load(client):
     import sqlite3
     from app import main
     ex = client.get("/examples/application").json()
-    r = client.post("/assess/application", json={"inputs": ex}).json()
-    with sqlite3.connect(main.service().audit_db) as c:
+    r = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": ex}).json()
+    with sqlite3.connect(main.service().audit.path) as c:
         res = json.loads(c.execute("SELECT result FROM assessments WHERE id = ?", (r["id"],)).fetchone()[0])
         for m in res["macro"]:
             for k in ("published_value", "origin", "estimated", "estimate_method"):

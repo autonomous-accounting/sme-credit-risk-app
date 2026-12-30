@@ -4,6 +4,7 @@ import Link from "next/link";
 import { TIERS, TierBadge } from "@/components/tier";
 import { EmptyState, KindBadge, PageHeader } from "@/components/ui";
 import { unwrap } from "@/lib/api";
+import { DECISION_LABELS, OUTCOME_LABELS } from "@/lib/decisions";
 import { dateTime, monthLabel, pct } from "@/lib/format";
 import { serverApi } from "@/lib/server-api";
 
@@ -29,7 +30,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
           <form className="relative min-w-60 flex-1" action="/history">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
-            <input name="q" defaultValue={sp.q} className="input !pl-9" placeholder="Search sector, district, officer or ID" aria-label="Search assessments" />
+            <input name="q" defaultValue={sp.q} className="input !pl-9" placeholder="Search loan reference, sector, district, officer or ID" aria-label="Search assessments" />
             {kind && <input type="hidden" name="kind" value={kind} />}
             {sp.tier && <input type="hidden" name="tier" value={sp.tier} />}
           </form>
@@ -71,6 +72,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                   <th className="px-3 py-2.5 font-medium">Type</th>
                   <th className="px-3 py-2.5 font-medium">PD</th>
                   <th className="px-3 py-2.5 font-medium">Tier</th>
+                  <th className="px-3 py-2.5 font-medium">Decision</th>
                   <th className="px-3 py-2.5 font-medium">Officer</th>
                   <th className="px-3 py-2.5 font-medium">Data month</th>
                   <th className="px-5 py-2.5" />
@@ -87,7 +89,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                       <Link href={`/report/${a.id}`} className="font-medium text-ink group-hover:text-brand-700">
                         {a.sector ?? "–"}
                       </Link>
-                      <div className="text-xs text-slate-500">{a.district ?? ""}</div>
+                      <div className="text-xs text-slate-500">{[a.district, a.loan_ref].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td className="px-3">
                       <KindBadge kind={a.kind} />
@@ -102,6 +104,10 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                     </td>
                     <td className="px-3">
                       <TierBadge tier={a.tier} />
+                    </td>
+                    <td className="px-3 text-slate-600">
+                      {a.decision ? DECISION_LABELS[a.decision] : <span className="text-slate-400">Not recorded</span>}
+                      {a.outcome && <div className="text-xs text-slate-500">{OUTCOME_LABELS[a.outcome]}</div>}
                     </td>
                     <td className="px-3 text-slate-600">{a.assessed_by ?? "–"}</td>
                     <td className="px-3 text-slate-600">{monthLabel(a.scoring_period)}</td>
