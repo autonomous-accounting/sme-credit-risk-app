@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assessments/{assessment_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Decision */
+        post: operations["record_decision_assessments__assessment_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments/{assessment_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Outcome */
+        post: operations["record_outcome_assessments__assessment_id__outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/examples/{kind}": {
         parameters: {
             query?: never;
@@ -208,6 +242,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Performance
+         * @description Predicted against actual defaults, for assessments whose 12-month outcome is known.
+         */
+        get: operations["performance_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stats": {
         parameters: {
             query?: never;
@@ -235,6 +289,11 @@ export interface components {
             inputs: {
                 [key: string]: string | number | null;
             };
+            /**
+             * Loan Ref
+             * @description The bank's own loan or application number. Never a name or an NIC number.
+             */
+            loan_ref: string;
             /** Repayment History */
             repayment_history?: components["schemas"]["RepaymentMonth"][] | null;
             /** Scoring Period */
@@ -247,6 +306,8 @@ export interface components {
             base_log_odds?: number | null;
             /** Created At */
             created_at: string;
+            /** Decisions */
+            decisions: components["schemas"]["DecisionRecord"][];
             /** Disclaimer */
             disclaimer: string;
             explanation: components["schemas"]["Explanation"];
@@ -254,6 +315,8 @@ export interface components {
             factors: components["schemas"]["Factor"][];
             /** Id */
             id: string;
+            /** In Line Decisions */
+            in_line_decisions: ("approve" | "approve_with_conditions" | "refer" | "decline" | "no_action" | "monitor" | "contact_borrower" | "restructure" | "reduce_exposure")[];
             /** Inputs */
             inputs: {
                 [key: string]: string | number | null;
@@ -263,9 +326,13 @@ export interface components {
              * @enum {string}
              */
             kind: "application" | "behavioural";
+            /** Loan Ref */
+            loan_ref?: string | null;
             /** Macro */
             macro: components["schemas"]["MacroSeries"][];
             model: components["schemas"]["ModelRef"];
+            /** Outcomes */
+            outcomes: components["schemas"]["OutcomeRecord"][];
             /** Pd */
             pd: number;
             /** Scoring Period */
@@ -281,8 +348,12 @@ export interface components {
         AssessmentSummary: {
             /** Assessed By */
             assessed_by?: string | null;
+            /** Branch */
+            branch?: string | null;
             /** Created At */
             created_at: string;
+            /** Decision */
+            decision?: ("approve" | "approve_with_conditions" | "refer" | "decline" | "no_action" | "monitor" | "contact_borrower" | "restructure" | "reduce_exposure") | null;
             /** District */
             district?: string | null;
             /** Id */
@@ -292,8 +363,12 @@ export interface components {
              * @enum {string}
              */
             kind: "application" | "behavioural";
+            /** Loan Ref */
+            loan_ref?: string | null;
             /** Model Version */
             model_version: string;
+            /** Outcome */
+            outcome?: ("performing" | "defaulted" | "repaid" | "not_disbursed") | null;
             /** Pd */
             pd: number;
             /** Scoring Period */
@@ -329,6 +404,32 @@ export interface components {
             date: string;
             /** Mean Pd */
             mean_pd: number;
+        };
+        /** DecisionRecord */
+        DecisionRecord: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "approve_with_conditions" | "refer" | "decline" | "no_action" | "monitor" | "contact_borrower" | "restructure" | "reduce_exposure";
+            /** Override */
+            override: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Recorded At */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by?: string | null;
+        };
+        /** DecisionRequest */
+        DecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "approve_with_conditions" | "refer" | "decline" | "no_action" | "monitor" | "contact_borrower" | "restructure" | "reduce_exposure";
+            /** Reason */
+            reason?: string | null;
         };
         /** Explanation */
         Explanation: {
@@ -487,6 +588,8 @@ export interface components {
         Me: {
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Branch */
+            branch?: string | null;
             /** Email */
             email?: string | null;
             /** Id */
@@ -497,7 +600,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "officer" | "admin";
+            role: "officer" | "manager" | "admin";
         };
         /** ModelInfo */
         ModelInfo: {
@@ -527,6 +630,75 @@ export interface components {
         Ok: {
             /** Ok */
             ok: boolean;
+        };
+        /** OutcomeRecord */
+        OutcomeRecord: {
+            /** Default Date */
+            default_date?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Observed On */
+            observed_on: string;
+            /** Recorded At */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "performing" | "defaulted" | "repaid" | "not_disbursed";
+        };
+        /** OutcomeRequest */
+        OutcomeRequest: {
+            /**
+             * Default Date
+             * @description Date the loan reached 90 days past due
+             */
+            default_date?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Observed On
+             * Format: date
+             * @description Date the loan's status was checked
+             */
+            observed_on: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "performing" | "defaulted" | "repaid" | "not_disbursed";
+        };
+        /** Performance */
+        Performance: {
+            /** Assessments */
+            assessments: number;
+            /** Auc */
+            auc: number | null;
+            /** By Tier */
+            by_tier: components["schemas"]["TierPerformance"][];
+            /** Decided */
+            decided: number;
+            /** Default Rate */
+            default_rate: number | null;
+            /** Defaults */
+            defaults: number;
+            /** Enough Data */
+            enough_data: boolean;
+            /**
+             * Matured
+             * @description Assessments whose 12-month outcome is known
+             */
+            matured: number;
+            /** Mean Pd */
+            mean_pd: number | null;
+            /** Min Defaults */
+            min_defaults: number;
+            /** Min Loans */
+            min_loans: number;
+            /** Overrides */
+            overrides: number;
         };
         /** RefreshResponse */
         RefreshResponse: {
@@ -598,6 +770,17 @@ export interface components {
         TierCount: {
             /** Count */
             count: number;
+            /** Tier */
+            tier: string;
+        };
+        /** TierPerformance */
+        TierPerformance: {
+            /** Default Rate */
+            default_rate: number | null;
+            /** Matured */
+            matured: number;
+            /** Mean Pd */
+            mean_pd: number | null;
             /** Tier */
             tier: string;
         };
@@ -711,6 +894,80 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assessment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_decision_assessments__assessment_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assessment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_outcome_assessments__assessment_id__outcome_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutcomeRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1002,6 +1259,39 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: components["schemas"]["ModelInfo"];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    performance_performance_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["Performance"];
                     };
                 };
             };

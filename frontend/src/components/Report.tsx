@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowUpRight, CircleAlert, Info, Lightbulb } from "luci
 import DivergingBars from "@/components/charts/DivergingBars";
 import Gauge from "@/components/charts/Gauge";
 import Waterfall from "@/components/charts/Waterfall";
+import FollowUp from "@/components/FollowUp";
 import ReportActions from "@/components/ReportActions";
 import { tierMeta, TierBadge } from "@/components/tier";
 import { Callout, KindBadge, PageHeader } from "@/components/ui";
@@ -46,7 +47,7 @@ function FactorList({ title, factors, tone }: { title: string; factors: Factor[]
   );
 }
 
-export default function Report({ a }: { a: Assessment }) {
+export default function Report({ a, canRecordOutcome }: { a: Assessment; canRecordOutcome: boolean }) {
   const t = tierMeta(a.tier);
   const base = a.base_log_odds ?? logit(a.pd) - a.factors.reduce((s, f) => s + f.contribution, 0);
   const avg = sigmoid(base);
@@ -70,6 +71,12 @@ export default function Report({ a }: { a: Assessment }) {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <KindBadge kind={a.kind} />
             <span>{kindLabel(a.kind)} assessment</span>
+            {a.loan_ref && (
+              <>
+                <span className="text-slate-300">|</span>
+                <span>ref {a.loan_ref}</span>
+              </>
+            )}
             <span className="text-slate-300">|</span>
             <span>{dateTime(a.created_at)}</span>
             {a.assessed_by?.name && (
@@ -149,6 +156,8 @@ export default function Report({ a }: { a: Assessment }) {
           </div>
         </section>
       </div>
+
+      <FollowUp a={a} canRecordOutcome={canRecordOutcome} />
 
       {a.warnings.length > 0 && (
         <div className="mt-4">

@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useApi } from "@/components/ApiProvider";
 import { Callout } from "@/components/ui";
 import { unwrap, type FieldSpec, type FormSpec, type InputValue, type Kind, type RepaymentMonth } from "@/lib/api";
+import { loanRefError } from "@/lib/decisions";
 import { FIELDS, SECTIONS } from "@/lib/fields";
 import { monthLabel, num } from "@/lib/format";
 import RepaymentEditor from "./RepaymentEditor";
@@ -65,6 +66,7 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
   const [spec, setSpec] = useState<FormSpec | null>(null);
   const [latest, setLatest] = useState<string | null>(null);
   const [values, setValues] = useState<Values>({});
+  const [loanRef, setLoanRef] = useState("");
   const [history, setHistory] = useState<RepaymentMonth[]>(() => Array.from({ length: 12 }, blankMonth));
   const [period, setPeriod] = useState("");
   const [step, setStep] = useState(0);
@@ -103,7 +105,10 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
 
   const missing = (section: string) => (bySection[section] ?? []).filter((f) => isRequired(f) && !values[f.name]);
   const allMissing = steps.flatMap((s) => missing(s.id).map((f) => ({ section: s.id, field: f })));
-  const stepDone = (s: Step) => s.id !== "review" && missing(s.id).length === 0 && touched.has(s.id);
+  const refError = loanRefError(loanRef);
+  const refStep = steps[0].id;
+  const incomplete = (id: string) => missing(id).length > 0 || (id === refStep && refError !== null);
+  const stepDone = (s: Step) => s.id !== "review" && !incomplete(s.id) && touched.has(s.id);
 
   function set(name: string, v: string) {
     setValues((prev) => {
@@ -157,6 +162,11 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
 
   async function submit() {
     if (!spec) return;
+    if (refError) {
+      setTouched(new Set(steps.map((s) => s.id)));
+      setError(`Loan reference: ${refError}`);
+      return;
+    }
     if (allMissing.length) {
       setTouched(new Set(steps.map((s) => s.id)));
       setError(`Complete the required fields first: ${allMissing.map((m) => FIELDS[m.field.name]?.label ?? m.field.name).join(", ")}.`);
@@ -174,7 +184,7 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
       const r = await unwrap(
         api.POST("/assess/{kind}", {
           params: { path: { kind } },
-          body: { inputs, repayment_history: spec.repayment_history ? history : undefined, scoring_period: period || undefined },
+          body: { loan_ref: loanRef, inputs, repayment_history: spec.repayment_history ? history : undefined, scoring_period: period || undefined },
         }),
       );
       router.push(`/report/${r.id}`);
@@ -249,7 +259,7 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
             <ol>
               {steps.map((s, i) => {
                 const done = stepDone(s);
-                const warn = touched.has(s.id) && missing(s.id).length > 0;
+                const warn = touched.has(s.id) && incomplete(s.id);
                 const Icon = s.icon;
                 return (
                   <li key={s.id}>
@@ -298,9 +308,12 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
               {current.id === "history" ? (
                 <RepaymentEditor history={history} setHistory={setHistory} />
               ) : current.id === "review" ? (
-                <Review steps={steps} bySection={bySection} values={values} history={spec.repayment_history ? history : null} missing={allMissing} go={go} formSpec={spec} />
+                <Review steps={steps} bySection={bySection} values={values} history={spec.repayment_history ? history : null} loanRef={loanRef} missing={allMissing} go={go} formSpec={spec} />
               ) : (
                 <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
+                  {current.id === refStep && (
+                    <LoanRefField value={loanRef} onChange={setLoanRef} error={touched.has(refStep) || loanRef ? refError : null} />
+                  )}
                   {bySection[current.id].map((f) => (
                     <Field
                       key={f.name}
@@ -340,6 +353,29 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function LoanRefField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error: string | null }) {
+  return (
+    <div className="sm:col-span-2">
+      <label htmlFor="loan-ref" className="mb-1.5 block text-sm font-medium text-slate-800">
+        Loan or application reference
+      </label>
+      <input
+        id="loan-ref"
+        className="input"
+        maxLength={40}
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value.trim())}
+        aria-invalid={error !== null}
+        aria-describedby="loan-ref-help"
+      />
+      <p id="loan-ref-help" className={`mt-1.5 text-xs ${error ? "text-critical" : "text-slate-500"}`}>
+        {error ?? "The bank's own number, so this assessment can be traced to the loan. Never a name or NIC number."}
+      </p>
     </div>
   );
 }
@@ -441,6 +477,7 @@ function Review({
   bySection,
   values,
   history,
+  loanRef,
   missing,
   go,
   formSpec,
@@ -449,6 +486,7 @@ function Review({
   bySection: Record<string, FieldSpec[]>;
   values: Values;
   history: RepaymentMonth[] | null;
+  loanRef: string;
   missing: { section: string; field: FieldSpec }[];
   go: (i: number) => void;
   formSpec: FormSpec;
@@ -463,6 +501,9 @@ function Review({
   };
   return (
     <div className="space-y-5">
+      <p className="text-sm text-slate-600">
+        Loan reference: <span className="font-medium text-ink">{loanRef || "–"}</span>
+      </p>
       {missing.length > 0 && (
         <Callout tone="amber" icon={CircleAlert} title={`${missing.length} required field${missing.length > 1 ? "s" : ""} missing`}>
           <div className="flex flex-wrap gap-1.5 pt-1">
