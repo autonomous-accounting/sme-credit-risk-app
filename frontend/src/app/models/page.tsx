@@ -1,5 +1,6 @@
 import { Boxes } from "lucide-react";
 import type { Metadata } from "next";
+import PerformanceCard from "@/components/PerformanceCard";
 import { PageHeader } from "@/components/ui";
 import { unwrap } from "@/lib/api";
 import { kindLabel, pct } from "@/lib/format";
@@ -57,7 +58,9 @@ const KEY_METRICS: [string, string, (v: number) => string][] = [
 ];
 
 export default async function ModelsPage() {
-  const models = await unwrap(serverApi().GET("/models"));
+  const api = serverApi();
+  const [models, me] = await Promise.all([unwrap(api.GET("/models")), unwrap(api.GET("/me"))]);
+  const performance = me.role === "officer" ? null : await unwrap(api.GET("/performance"));
   return (
     <>
       <PageHeader title="Models" subtitle="The two models behind the assessments, with their test results and known limitations." />
@@ -95,6 +98,13 @@ export default async function ModelsPage() {
           );
         })}
       </div>
+      {performance && (
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
+          {Object.entries(performance).map(([kind, p]) => (
+            <PerformanceCard key={kind} kind={kind} p={p} />
+          ))}
+        </div>
+      )}
     </>
   );
 }

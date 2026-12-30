@@ -1,0 +1,42 @@
+# The whole app with PostgreSQL. Without Clerk keys it is a local demo with sign-in off, so ports are open to this
+# computer only. See "Run with Docker" in README.md.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: sme
+      POSTGRES_USER: sme
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (letters and digits only)}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sme -d sme"]
+      interval: 5s
+      retries: 12
+  backend:
+    build: backend
+    environment:
+      DATABASE_URL: postgresql://sme:${POSTGRES_PASSWORD}@db:5432/sme
+      APP_ENV: ${APP_ENV:-}
+      CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      CLERK_AUTHORIZED_PARTIES: ${APP_URL:-http://localhost:3000}
+      CORS_ORIGINS: ${APP_URL:-http://localhost:3000}
+      MACRO_REFRESH_HOURS: ${MACRO_REFRESH_HOURS:-12}
+    volumes: ["data:/data"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+  frontend:
+    build:
+      context: frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+    environment:
+      API_URL_INTERNAL: http://backend:8000
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      backend: { condition: service_healthy }
+volumes:
+  db:
+  data:

@@ -21,10 +21,15 @@ export type Stats = Schemas["Stats"];
 export type Health = Schemas["Health"];
 export type RepaymentMonth = Schemas["RepaymentMonth"];
 export type RefreshResponse = Schemas["RefreshResponse"];
+export type Performance = Schemas["Performance"];
+export type Decision = Schemas["DecisionRecord"]["decision"];
+export type OutcomeStatus = Schemas["OutcomeRecord"]["status"];
 export type Kind = FormSpec["kind"];
 export type InputValue = string | number | null;
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+/** The browser uses the public address. The Next.js server may need another one, e.g. the container's name. */
+export const API_URL =
+  (typeof window === "undefined" ? process.env.API_URL_INTERNAL : undefined) || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export type TokenGetter = () => Promise<string | null>;
 export type Api = ReturnType<typeof makeApi>;

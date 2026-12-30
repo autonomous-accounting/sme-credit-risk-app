@@ -17,7 +17,7 @@ Live macro data feeds into the models alongside the borrower's data. Inflation, 
 Banker form (Next.js) ──► FastAPI backend ──► feature pipeline ──► model bundle ──► PD, tier, reasons
                                │                    ▲
                                ▼                    │
-                         audit log (SQLite)    macro store (SQLite) ◄── IMF SDMX API (CCPI, real GDP, exports)
+                       audit log (PostgreSQL)  macro store (SQLite) ◄── IMF SDMX API (CCPI, real GDP, exports)
                                                                    ◄── Ceylon Petroleum Corp. feed (diesel, petrol 92)
                                                                    ◄── FRED, Federal Reserve H.10 (USD/LKR)
                                                                    ◄── Open-Meteo ERA5 (district rainfall)
@@ -30,8 +30,9 @@ Banker form (Next.js) ──► FastAPI backend ──► feature pipeline ─�
 | **Feature pipeline** | `backend/app/features.py` is a port of the research transforms. `tests/test_parity.py` proves the app reproduces the research models' predictions exactly, from raw inputs and stored macro data. |
 | **Explanations** | Exact TreeSHAP contributions from XGBoost and LightGBM, scaled through the calibrator, so the contributions plus the base value equal the calibrated log-odds (also tested). Reason text comes from fixed templates, never from a language model. |
 | **Macro data** | Every value carries its source, origin (seed / analyst / API) and timestamp. The backend refreshes the public sources on start-up and every `MACRO_REFRESH_HOURS` (default 12; `0` turns it off). Each IMF and CPC fetch is checked against the official figures it overlaps and rejected if they disagree; API values never overwrite analyst entries. Assessments use the last full month; any series not yet published for it is estimated (seasonal series: same month last year × recent growth; others: interpolated or carried forward) and marked on the report. Fetchers send only fixed query parameters, never borrower data. |
-| **Audit** | Every assessment is stored with its inputs, macro snapshot, model version, result and the banker who ran it. |
-| **Sign-in** | Clerk. The frontend signs bankers in; the backend verifies every request's Clerk session token itself (`backend/app/auth.py`), so the API is protected on its own. Roles: credit officer (assess, view) and administrator (also updates economic data). |
+| **Audit** | Every assessment is stored with the bank's loan reference, its inputs, macro snapshot, model version, result and the banker who ran it. PostgreSQL when `DATABASE_URL` is set (required in production), otherwise a local SQLite file (`backend/app/audit.py`). |
+| **Decisions and outcomes** | The officer records a decision; one that differs from the tier's suggested action is an override and needs a reason. A manager later records whether the loan performed. Corrections are added, never overwritten. The Models page compares predicted with actual defaults over 12 months. The override table and the outcome rules are in `backend/app/performance.py`; the table is a working assumption, to be replaced by a bank's credit policy. |
+| **Sign-in** | Clerk. The frontend signs bankers in; the backend verifies every request's Clerk session token itself (`backend/app/auth.py`), so the API is protected on its own. Credit officers see only the assessments they ran; managers also see their branch's and record outcomes; administrators see everything and update economic data. |
 | **API contract** | Every endpoint has a typed response model (`backend/app/schemas.py`). The frontend's TypeScript types are generated from the OpenAPI schema, so a mismatch fails the frontend build, and `tests/test_contract.py` fails if the schema file is stale. |
 
 ## Run locally
@@ -43,20 +44,36 @@ cd backend
 python -m venv .venv && .venv/Scripts/activate      # Windows; use .venv/bin/activate elsewhere
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000           # API docs at http://localhost:8000/docs
-python -m pytest                                    # parity, feature, API, auth and contract tests
+python -m pytest                                    # all backend tests
 ```
 
-Frontend (Node 20+):
+The audit tests also run on PostgreSQL when `TEST_DATABASE_URL` points to one; they use a temporary schema and drop it afterwards.
+
+Frontend (Node 22+):
 
 ```bash
 cd frontend
 npm install
 npm run dev                                         # http://localhost:3000
+npm test                                            # unit and component tests
+npm run build && npm run test:e2e                   # browser tests against the real backend and an empty database
 ```
+
+The browser tests need ports 3000 and 8000 free, and a browser: run `npx playwright install chromium` once, or set `PLAYWRIGHT_CHANNEL=msedge` (or `chrome`) to use an installed one.
 
 Copy `.env.example` to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL` if the API is not at `http://localhost:8000`.
 
 Without Clerk keys both sides run as a **local demo**: no sign-in, every request acts as an administrator, and a banner says so.
+
+### Run with Docker
+
+Create `.env` next to `docker-compose.yml` with `POSTGRES_PASSWORD=` (letters and digits), then:
+
+```bash
+docker compose up --build                           # http://localhost:3000
+```
+
+This starts PostgreSQL, the API and the web app, reachable from this computer only. To host it, put a reverse proxy with HTTPS in front and also set in `.env`: `APP_ENV=production`, both Clerk keys, `APP_URL` (the web app's public address) and `NEXT_PUBLIC_API_URL` (the API's). Rebuild after changing any `NEXT_PUBLIC_` value. Back up both volumes: `db` holds the audit log and `data` the economic data.
 
 ### Sign-in with Clerk
 
@@ -64,9 +81,9 @@ Without Clerk keys both sides run as a **local demo**: no sign-in, every request
    ```json
    {"metadata": "{{user.public_metadata}}", "email": "{{user.primary_email_address}}", "name": "{{user.full_name}}"}
    ```
-2. Give administrators the public metadata `{"role": "admin"}`. Everyone else is a credit officer.
+2. Set each user's public metadata: administrators `{"role": "admin"}`, managers `{"role": "manager", "branch": "Galle"}`, credit officers `{"branch": "Galle"}`. An assessment belongs to the branch its officer had when it was run.
 3. Frontend (`frontend/.env.local`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in`.
-4. Backend (environment): `CLERK_PUBLISHABLE_KEY` (the same publishable key; the issuer is derived from it), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000` (your frontend origins) and, in production, `APP_ENV=production`, which refuses to start without Clerk.
+4. Backend (environment): `CLERK_PUBLISHABLE_KEY` (the same publishable key; the issuer is derived from it), `CLERK_AUTHORIZED_PARTIES=http://localhost:3000` (your frontend origins) and, in production, `APP_ENV=production`, which refuses to start without Clerk and `DATABASE_URL`.
 
 Clerk holds only banker logins. No borrower data is sent to Clerk.
 
@@ -88,11 +105,9 @@ python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor
 
 This writes a new versioned folder under `backend/bundles/`. The parity test must pass before the new bundle is deployed.
 
-## Not yet built
+## Before a real-bank pilot
 
-These are required before any real-bank pilot:
-- a PostgreSQL audit store;
-- a PDF export (the report page prints to PDF from the browser);
-- deployment;
-- a data protection impact assessment under the Personal Data Protection Act No. 9 of 2022;
-- revalidation on the bank's own data.
+- **Revalidate and recalibrate on the bank's own loans.** The models have only seen simulated loans, and their predicted defaults ran below the actual rate even there.
+- Complete and approve the data protection assessment: `docs/DATA_PROTECTION_ASSESSMENT.md` is a working draft.
+- Set a retention period and build deletion, and record who views each assessment.
+- Hosting, backups, encryption at rest and an independent security test.

@@ -69,7 +69,8 @@ export default function Sidebar({ health, me }: { health: Health | null; me: Me 
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm text-white">{me?.name ?? me?.email ?? "Signed in"}</div>
               <div className="text-[11px] text-slate-400">
-                {me ? (me.role === "admin" ? "Administrator" : "Credit officer") : "–"}
+                {me ? { admin: "Administrator", manager: "Manager", officer: "Credit officer" }[me.role] : "–"}
+                {me?.branch && ` · ${me.branch}`}
                 {me && !me.auth_enabled && " · sign-in off"}
               </div>
             </div>
