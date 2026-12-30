@@ -1,23 +1,27 @@
 """Assessment service: validate inputs, build features, score, explain, record an audit entry."""
 import datetime as dt
 import json
-import sqlite3
 import uuid
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from .audit import AuditStore
 from .auth import User
 from .bundles import Bundle, load_bundle
 from .explain import SUGGESTED_ACTION, explain
 from .features import build_frame, district_rain_features, national_macro_features, repayment_summary
 from .macro import MacroStore
+from .performance import DECISIONS, IN_LINE, check_outcome, is_override, summarise
 
 KINDS = ("application", "behavioural")
 DERIVED = {"installment_to_revenue", "outstanding_to_loan", "months_remaining", "history_months_available"}
 SUMMARY_PREFIXES = ("repayment_score", "avg_days_past_due", "missed_payments", "max_days_past_due", "days_past_due",
                     "moratorium_months", "on_moratorium")
+INSTALMENT = {"application": "proposed_installment_lkr", "behavioural": "monthly_installment_lkr"}
+MAY_BE_NEGATIVE = {"net_profit_margin_pct", "debt_service_coverage_ratio", "debt_to_income_ratio"}
+MUST_BE_POSITIVE = {"annual_revenue_lkr_mn", "loan_amount_lkr_mn", "loan_term_months", *INSTALMENT.values()}
 
 
 class InputError(ValueError):
@@ -25,7 +29,7 @@ class InputError(ValueError):
 
 
 class Service:
-    def __init__(self, bundle_dir: Path, data_dir: Path):
+    def __init__(self, bundle_dir: Path, data_dir: Path, database_url: str | None = None):
         self.bundle_dir = Path(bundle_dir)
         self.bundles: dict[str, Bundle] = {k: load_bundle(self.bundle_dir / k) for k in KINDS}
         self.manifest = json.loads((self.bundle_dir / "manifest.json").read_text())
@@ -36,17 +40,7 @@ class Service:
         self.district_province = normals.drop_duplicates("district").set_index("district").province.to_dict()
         data_dir = Path(data_dir); data_dir.mkdir(parents=True, exist_ok=True)
         self.macro = MacroStore(data_dir / "macro.sqlite", ref)
-        self.audit_db = data_dir / "audit.sqlite"
-        with sqlite3.connect(self.audit_db) as c:
-            c.execute("""CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, created_at TEXT, kind TEXT,
-                         model_version TEXT, scoring_period TEXT, pd REAL, tier TEXT, inputs TEXT, result TEXT)""")
-            have = {r[1] for r in c.execute("PRAGMA table_info(assessments)")}
-            for col in ("sector", "district", "user_id", "user_name"):
-                if col not in have:
-                    c.execute(f"ALTER TABLE assessments ADD COLUMN {col} TEXT")
-            if "sector" not in have:  # rows written before the column existed: fill from the stored inputs
-                c.execute("""UPDATE assessments SET sector = json_extract(inputs, '$.inputs.sme_sector'),
-                             district = json_extract(inputs, '$.inputs.district') WHERE sector IS NULL""")
+        self.audit = AuditStore(data_dir / "audit.sqlite", database_url)
 
     # ------------------------------------------------------------------ reference for forms
     def form_spec(self, kind: str) -> dict:
@@ -55,18 +49,17 @@ class Service:
         b = self.bundles[kind]
         fields = [f for f in b.spec["inputs"] if f["name"] not in DERIVED and f["name"] not in ("province", "sector_category")
                   and not f["name"].startswith(SUMMARY_PREFIXES)]
-        inst = "proposed_installment_lkr" if kind == "application" else "monthly_installment_lkr"
-        fields.append({"name": inst, "type": "number", "missing_allowed": False, "p01": 5_000.0, "median": 60_000.0, "p99": 2_000_000.0})
+        fields.append({"name": INSTALMENT[kind], "type": "number", "missing_allowed": False, "p01": 5_000.0, "median": 60_000.0, "p99": 2_000_000.0})
         return {"kind": kind, "fields": fields, "districts": self.district_province, "sectors": self.sector_category,
                 "repayment_history": kind == "behavioural"}
 
     # ------------------------------------------------------------------ assessment
     def assess(self, kind: str, inputs: dict, repayment_history: list | None = None, period: str | None = None,
-               user: User | None = None) -> dict:
+               user: User | None = None, loan_ref: str | None = None) -> dict:
         if kind not in KINDS:
             raise InputError(f"unknown assessment type {kind}")
         b = self.bundles[kind]
-        row, warnings = self._validate(b, inputs)
+        row, warnings = self._validate(b, inputs, INSTALMENT[kind])
         if kind == "behavioural":
             if repayment_history is not None:
                 mob = int(row.get("months_since_disbursement") or 12)
@@ -99,8 +92,8 @@ class Service:
             warnings.append(f"Rainfall for {scoring} is not published yet; used {rain_month} for {row['district']}.")
         tier = b.tier(p)
         result = {
-            "id": str(uuid.uuid4()), "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-            "kind": kind, "model": {"name": kind, "family": b.meta["family"], "version": b.version},
+            "id": str(uuid.uuid4()), "created_at": _now(),
+            "kind": kind, "loan_ref": loan_ref, "model": {"name": kind, "family": b.meta["family"], "version": b.version},
             "scoring_period": str(scoring), "pd": p, "tier": tier, "suggested_action": SUGGESTED_ACTION.get(tier, ""),
             "explanation": {k: v for k, v in expl.items() if k != "all"}, "factors": expl["all"],
             "base_log_odds": float(base[0]),
@@ -110,16 +103,10 @@ class Service:
             "disclaimer": ("Decision aid only. Trained on a simulated Sri Lankan SME loan book with real macro data; "
                            "not validated on real bank data. PD levels lag sharp changes in the economy."),
         }
-        with sqlite3.connect(self.audit_db) as c:
-            c.execute("INSERT INTO assessments (id, created_at, kind, model_version, scoring_period, pd, tier, inputs, result, "
-                      "sector, district, user_id, user_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (result["id"], result["created_at"], kind, b.version, str(scoring), p, tier,
-                       json.dumps({"inputs": result["inputs"], "repayment_history": repayment_history}), json.dumps(result),
-                       row.get("sme_sector"), row.get("district"), user.id if user else None,
-                       (user.name or user.email) if user else None))
-        return result
+        self.audit.add_assessment(result, {"inputs": result["inputs"], "repayment_history": repayment_history}, user)
+        return self.get(result["id"])
 
-    def _validate(self, b: Bundle, inputs: dict) -> tuple[dict, list]:
+    def _validate(self, b: Bundle, inputs: dict, instalment: str | None = None) -> tuple[dict, list]:
         row, warnings, errors = {}, [], []
         inputs = dict(inputs)
         if "district" in inputs and "province" not in inputs:
@@ -144,59 +131,75 @@ class Service:
                     continue  # may come from repayment_history
                 errors.append(f"{name}: required")
                 continue
-            try:
-                x = float(v)
-            except (TypeError, ValueError):
-                errors.append(f"{name}: must be a number")
+            x = _number(name, v, errors)
+            if x is None:
                 continue
             if x < f["p01"] or x > f["p99"]:
                 warnings.append(f"{name} = {x:g} is outside the range most training loans had ({f['p01']:.3g} to {f['p99']:.3g}).")
             row[name] = x
-        for name in ("monthly_installment_lkr", "proposed_installment_lkr"):
-            if name in inputs and inputs[name] not in (None, ""):
-                row[name] = float(inputs[name])
+        if instalment:
+            v = inputs.get(instalment)
+            if v is None or v == "":
+                errors.append(f"{instalment}: required")
+            elif (x := _number(instalment, v, errors)) is not None:
+                row[instalment] = x
         if errors:
             raise InputError("; ".join(errors))
         return row, warnings
 
     # ------------------------------------------------------------------ audit
-    def get(self, assessment_id: str) -> dict | None:
-        with sqlite3.connect(self.audit_db) as c:
-            r = c.execute("SELECT result FROM assessments WHERE id = ?", (assessment_id,)).fetchone()
-        if not r:
+    def get(self, assessment_id: str, user: User | None = None) -> dict | None:
+        res = self.audit.get(assessment_id, user)
+        if res is None:
             return None
-        res = json.loads(r[0])
         for m in res.get("macro", []):  # saved before estimates were tracked: lagging values were carried forward
             m.setdefault("published_value", m["value"])
             m.setdefault("origin", "seed" if m.get("source", "").startswith("Research reference") else "manual")
             m.setdefault("estimated", m.get("months_stale", 0) > 0)
             m.setdefault("estimate_method", "carried forward" if m["estimated"] else None)
+        in_line = IN_LINE[res["kind"]][res["tier"].split(" ")[0]]
+        res["in_line_decisions"] = [d for d in DECISIONS[res["kind"]] if d in in_line]
         return res
 
-    def recent(self, limit: int = 50, kind: str | None = None, tier: str | None = None, q: str | None = None) -> list[dict]:
-        sql = ("SELECT id, created_at, kind, model_version, scoring_period, pd, tier, sector, district, user_name "
-               "FROM assessments WHERE 1=1")
-        args: list = []
-        if kind:
-            sql += " AND kind = ?"; args.append(kind)
-        if tier:
-            sql += " AND tier = ?"; args.append(tier)
-        if q:
-            sql += " AND (id LIKE ? OR sector LIKE ? OR district LIKE ? OR user_name LIKE ?)"; args += [f"%{q}%"] * 4
-        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"; args.append(int(limit))
-        with sqlite3.connect(self.audit_db) as c:
-            rows = c.execute(sql, args).fetchall()
-        keys = ["id", "created_at", "kind", "model_version", "scoring_period", "pd", "tier", "sector", "district", "assessed_by"]
-        return [dict(zip(keys, r)) for r in rows]
+    def recent(self, limit: int = 50, kind: str | None = None, tier: str | None = None, q: str | None = None,
+               user: User | None = None) -> list[dict]:
+        return self.audit.recent(limit, user, kind, tier, q)
 
-    def stats(self, days: int = 30) -> dict:
-        with sqlite3.connect(self.audit_db) as c:
-            df = pd.read_sql("SELECT created_at, kind, pd, tier FROM assessments", c)
+    def record_decision(self, assessment_id: str, decision: str, reason: str | None, user: User | None = None) -> dict | None:
+        """Store what the officer decided. A decision out of line with the tier's suggested action needs a reason."""
+        a = self.audit.get(assessment_id, user)
+        if a is None:
+            return None
+        if decision not in DECISIONS[a["kind"]]:
+            raise InputError(f"decision: must be one of {', '.join(DECISIONS[a['kind']])}")
+        reason, override = (reason or "").strip() or None, is_override(a["kind"], a["tier"], decision)
+        if override and len(reason or "") < 10:
+            raise InputError("reason: this decision differs from the suggested action, so explain why (at least 10 characters)")
+        self.audit.add_event(assessment_id, "decision", {"decision": decision, "override": override, "reason": reason}, _now(), user)
+        return self.get(assessment_id, user)
+
+    def record_outcome(self, assessment_id: str, outcome: dict, user: User | None = None) -> dict | None:
+        a = self.audit.get(assessment_id, user)
+        if a is None:
+            return None
+        try:
+            check_outcome(a["scoring_period"], outcome)
+        except ValueError as e:
+            raise InputError(str(e)) from e
+        self.audit.add_event(assessment_id, "outcome", outcome, _now(), user)
+        return self.get(assessment_id, user)
+
+    def performance(self, user: User | None = None) -> dict:
+        rows, tiers = self.audit.scores(user), list(self.bundles["behavioural"].meta["risk_tier_labels"])
+        return {k: summarise(rows, k, tiers) for k in KINDS}
+
+    def stats(self, days: int = 30, user: User | None = None) -> dict:
+        df = pd.DataFrame(self.audit.scores(user), columns=["created_at", "kind", "pd", "tier"])
         tiers = list(self.bundles["behavioural"].meta["risk_tier_labels"])
         by_tier = [{"tier": t, "count": int((df.tier == t).sum())} for t in tiers]
         today = dt.datetime.now(dt.timezone.utc).date()
         span = pd.date_range(today - dt.timedelta(days=days - 1), today, freq="D")
-        df["date"] = pd.to_datetime(df.created_at, utc=True).dt.date
+        df["date"] = pd.to_datetime(df.created_at, utc=True, format="ISO8601").dt.date
         g = df.groupby("date").agg(count=("pd", "size"), mean_pd=("pd", "mean"))
         daily = [{"date": d.date().isoformat(), "count": int(g["count"].get(d.date(), 0)),
                   "mean_pd": float(g["mean_pd"].get(d.date(), 0.0))} for d in span]
@@ -221,6 +224,27 @@ class Service:
         for k in ("province", "sector_category"):
             r.pop(k, None)
         return {k: v for k, v in r.items() if v is not None}
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds")
+
+
+def _number(name: str, v, errors: list) -> float | None:
+    """A finite number inside the field's hard limits; otherwise adds a message to `errors` and returns None."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        x = float("nan")
+    if not np.isfinite(x):
+        errors.append(f"{name}: must be a number")
+    elif name in MUST_BE_POSITIVE and x <= 0:
+        errors.append(f"{name}: must be more than zero")
+    elif x < 0 and name not in MAY_BE_NEGATIVE:
+        errors.append(f"{name}: cannot be negative")
+    else:
+        return x
+    return None
 
 
 def _jsonable(v):

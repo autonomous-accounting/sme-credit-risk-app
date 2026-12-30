@@ -13,8 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import macro as macro_mod
 from .auth import ClerkAuth, User, make_dependencies
-from .schemas import (AssessRequest, Assessment, AssessmentSummary, FormSpec, Health, MacroHistory, MacroStatus, MacroValue,
-                      Me, ModelInfo, Ok, RefreshResponse, Stats)
+from .schemas import (AssessRequest, Assessment, AssessmentSummary, DecisionRequest, FormSpec, Health, MacroHistory, MacroStatus, MacroValue,
+                      Me, ModelInfo, Ok, OutcomeRequest, Performance, RefreshResponse, Stats)
 from .service import InputError, Service
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -50,7 +50,9 @@ def _refresh_loop(hours: float, stop: threading.Event):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Refresh public macro data on start-up and every MACRO_REFRESH_HOURS (default 12; 0 turns it off)."""
+    """Check the configuration before serving, then refresh public macro data on start-up and every
+    MACRO_REFRESH_HOURS (default 12; 0 turns it off)."""
+    auth(); service()  # a bad production configuration stops the server here, not on the first request
     hours = float(os.environ.get("MACRO_REFRESH_HOURS", "12"))
     stop = threading.Event()
     if hours > 0:
@@ -59,7 +61,7 @@ async def lifespan(_app: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="SME Credit Risk API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="SME Credit Risk API", version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -68,7 +70,10 @@ KindParam = Literal["application", "behavioural"]
 
 @lru_cache
 def service() -> Service:
-    return Service(BUNDLE_DIR, DATA_DIR)
+    url = os.environ.get("DATABASE_URL")
+    if os.environ.get("APP_ENV") == "production" and not url:
+        raise RuntimeError("APP_ENV=production requires DATABASE_URL (PostgreSQL) for the audit store")
+    return Service(BUNDLE_DIR, DATA_DIR, url)
 
 
 @lru_cache
@@ -76,7 +81,7 @@ def auth() -> ClerkAuth:
     return ClerkAuth.from_env()
 
 
-current_user, require_admin = make_dependencies(lambda: auth())
+current_user, require_admin, require_manager = make_dependencies(lambda: auth())
 
 
 @app.get("/health", response_model=Health)
@@ -90,7 +95,8 @@ def health():
 
 @app.get("/me", response_model=Me)
 def me(user: User = Depends(current_user)):
-    return {"id": user.id, "role": user.role, "name": user.name, "email": user.email, "auth_enabled": auth().enabled}
+    return {"id": user.id, "role": user.role, "name": user.name, "email": user.email, "branch": user.branch,
+            "auth_enabled": auth().enabled}
 
 
 @app.get("/models", response_model=dict[str, ModelInfo])
@@ -114,28 +120,53 @@ def example(kind: KindParam, index: int = 0, _: User = Depends(current_user)):
 def assess(kind: KindParam, req: AssessRequest, user: User = Depends(current_user)):
     try:
         hist = [m.model_dump() for m in req.repayment_history] if req.repayment_history is not None else None
-        return service().assess(kind, req.inputs, hist, req.scoring_period, user=user)
+        return service().assess(kind, req.inputs, hist, req.scoring_period, user=user, loan_ref=req.loan_ref)
     except (InputError, KeyError) as e:
         raise HTTPException(422, str(e).strip("'\""))
 
 
 @app.get("/assessments", response_model=list[AssessmentSummary])
 def assessments(limit: int = Query(50, ge=1, le=500), kind: KindParam | None = None, tier: str | None = None,
-                q: str | None = Query(None, max_length=80), _: User = Depends(current_user)):
-    return service().recent(limit, kind, tier, q)
+                q: str | None = Query(None, max_length=80), user: User = Depends(current_user)):
+    return service().recent(limit, kind, tier, q, user)
 
 
 @app.get("/assessments/{assessment_id}", response_model=Assessment)
-def assessment(assessment_id: str, _: User = Depends(current_user)):
-    r = service().get(assessment_id)
-    if r is None:
+def assessment(assessment_id: str, user: User = Depends(current_user)):
+    return _found(service().get(assessment_id, user))
+
+
+@app.post("/assessments/{assessment_id}/decision", response_model=Assessment)
+def record_decision(assessment_id: str, req: DecisionRequest, user: User = Depends(current_user)):
+    try:
+        return _found(service().record_decision(assessment_id, req.decision, req.reason, user))
+    except InputError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/assessments/{assessment_id}/outcome", response_model=Assessment)
+def record_outcome(assessment_id: str, req: OutcomeRequest, user: User = Depends(require_manager)):
+    try:
+        return _found(service().record_outcome(assessment_id, req.model_dump(mode="json"), user))
+    except InputError as e:
+        raise HTTPException(422, str(e))
+
+
+def _found(r: dict | None) -> dict:
+    if r is None:  # also the answer when it exists but this user may not see it
         raise HTTPException(404, "not found")
     return r
 
 
+@app.get("/performance", response_model=dict[str, Performance])
+def performance(user: User = Depends(require_manager)):
+    """Predicted against actual defaults, for assessments whose 12-month outcome is known."""
+    return service().performance(user)
+
+
 @app.get("/stats", response_model=Stats)
-def stats(_: User = Depends(current_user)):
-    return service().stats()
+def stats(user: User = Depends(current_user)):
+    return service().stats(user=user)
 
 
 @app.get("/macro/status", response_model=MacroStatus)

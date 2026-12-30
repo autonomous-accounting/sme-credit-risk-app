@@ -61,7 +61,7 @@ def test_rejects_missing_expired_or_foreign_tokens(clerk, bad):
 
 def test_api_requires_sign_in_and_admin_for_macro_updates(client, clerk):
     from app.auth import make_dependencies
-    cu, ra = make_dependencies(lambda: clerk)
+    cu, ra, _ = make_dependencies(lambda: clerk)
     old_cu, old_ra = main.current_user, main.require_admin
     main.app.dependency_overrides[old_cu] = cu
     main.app.dependency_overrides[old_ra] = ra
@@ -75,7 +75,7 @@ def test_api_requires_sign_in_and_admin_for_macro_updates(client, clerk):
         assert client.put("/macro/national", json=body, headers=officer).status_code == 403
         assert client.put("/macro/national", json=body, headers=admin).status_code == 200
         ex = client.get("/examples/application", headers=officer).json()
-        r = client.post("/assess/application", json={"inputs": ex}, headers=officer)
+        r = client.post("/assess/application", json={"loan_ref": "SME-TEST-1", "inputs": ex}, headers=officer)
         assert r.status_code == 200 and r.json()["assessed_by"]["id"] == "user_officer"
         rows = client.get("/assessments", headers=officer).json()
         assert rows[0]["assessed_by"] == "Test Officer"
