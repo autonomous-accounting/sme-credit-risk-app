@@ -9,7 +9,7 @@ from scripts.seed_demo import SAMPLES, seed
 
 @pytest.fixture()
 def store(tmp_path):
-    return Service(BACKEND / "bundles" / "s2-2026.02", tmp_path)
+    return Service(BACKEND / "bundles" / "s2-2026.04", tmp_path)
 
 
 def test_samples_load_once_and_only_their_branch_sees_them(store):

@@ -3,7 +3,7 @@
 Run with the research environment, from this repo's root:
 
     python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor \\
-        --bundles bundles_s2-2026.02 --snapshots study2_delays
+        --bundles bundles_s2-2026.04
 
 The research bundles pickle the research wrapper class (src.study2.models.Study2Model). The app must not
 depend on research code, so this script unwraps each model into plain library objects:

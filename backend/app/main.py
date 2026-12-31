@@ -18,7 +18,7 @@ from .schemas import (AssessRequest, Assessment, AssessmentSummary, DecisionRequ
 from .service import InputError, Service
 
 BACKEND = Path(__file__).resolve().parents[1]
-BUNDLE_DIR = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.02"))
+BUNDLE_DIR = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.04"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", BACKEND / "var"))
 
 log = logging.getLogger("sme-credit-risk")

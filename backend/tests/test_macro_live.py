@@ -9,7 +9,7 @@ import pytest
 from app import macro
 from conftest import BACKEND
 
-REF = BACKEND / "bundles" / "s2-2026.02" / "reference"
+REF = BACKEND / "bundles" / "s2-2026.04" / "reference"
 
 
 @pytest.fixture

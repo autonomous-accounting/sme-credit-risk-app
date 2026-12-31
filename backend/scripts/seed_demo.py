@@ -50,7 +50,7 @@ if __name__ == "__main__":
     ap.add_argument("--branch", default="Demo", help='branch whose managers see the samples (default "Demo")')
     ap.add_argument("--allow-existing", action="store_true", help="save even if the store holds other assessments")
     a = ap.parse_args()
-    bundle = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.02"))
+    bundle = Path(os.environ.get("BUNDLE_DIR", BACKEND / "bundles" / "s2-2026.04"))
     with tempfile.TemporaryDirectory() as tmp:
         s = (Service(bundle, Path(os.environ.get("DATA_DIR", BACKEND / "var")), os.environ.get("DATABASE_URL"))
              if a.apply else Service(bundle, Path(tmp)))

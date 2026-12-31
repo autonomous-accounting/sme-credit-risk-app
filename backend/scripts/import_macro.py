@@ -47,7 +47,7 @@ def main():
     bad = rows[~rows.series.isin(SERIES) | rows.value.isna() | rows.source.fillna("").str.len().lt(3)]
     if len(bad):
         sys.exit(f"rejected rows (unknown series, missing value or source):\n{bad.to_string()}")
-    ref = BACKEND / "bundles" / "s2-2026.02" / "reference"
+    ref = BACKEND / "bundles" / "s2-2026.04" / "reference"
     store = MacroStore(Path(a.data_dir) / "macro.sqlite", ref)
     pv = preview(store, rows)
     pd.set_option("display.width", 200)
