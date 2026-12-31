@@ -123,3 +123,12 @@ def test_reports_saved_before_estimates_still_load(client):
     old = client.get(f"/assessments/{r['id']}")
     assert old.status_code == 200
     assert any(m["estimated"] and m["estimate_method"] == "carried forward" for m in old.json()["macro"])
+
+
+def test_impossible_repayment_history_is_rejected(client):
+    ex = client.get("/examples/behavioural").json()
+    ex.pop("repayment_history", None)
+    full = {"paid_share": 1.0, "days_past_due": 0}
+    bad = client.post("/assess/behavioural", json={"inputs": ex, "loan_ref": "TEST-HIST-1",
+                                                           "repayment_history": [full] * 11 + [{"paid_share": 0.5, "days_past_due": 0}]})
+    assert bad.status_code == 422 and "0 days past due" in bad.json()["detail"]

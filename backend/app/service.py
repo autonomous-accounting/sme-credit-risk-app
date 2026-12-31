@@ -11,7 +11,7 @@ from .audit import AuditStore
 from .auth import User
 from .bundles import Bundle, load_bundle
 from .explain import SUGGESTED_ACTION, explain
-from .features import build_frame, district_rain_features, national_macro_features, repayment_summary
+from .features import build_frame, district_rain_features, history_problems, national_macro_features, repayment_summary
 from .macro import MacroStore
 from .performance import DECISIONS, IN_LINE, check_outcome, is_override, summarise
 
@@ -63,7 +63,11 @@ class Service:
         if kind == "behavioural":
             if repayment_history is not None:
                 mob = int(row.get("months_since_disbursement") or 12)
-                row.update(repayment_summary(repayment_history[-min(12, max(mob, 0)):] if mob < 12 else repayment_history))
+                used = repayment_history[-min(12, max(mob, 0)):] if mob < 12 else repayment_history
+                problems = history_problems(used)
+                if problems:
+                    raise InputError("Repayment history: " + " ".join(problems))
+                row.update(repayment_summary(used))
             needed = [c for c in b.cols if c.startswith(SUMMARY_PREFIXES)]
             if any(c not in row for c in needed):
                 raise InputError("behavioural assessment needs a repayment_history or the repayment summary fields")

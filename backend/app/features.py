@@ -54,6 +54,34 @@ def district_rain_features(rain: pd.DataFrame, district: str, period: pd.Period,
     return {"rainfall_z": float(r[used]), "rainfall_z_6m": float(window.mean()), "rainfall_month": str(used)}
 
 
+SHORTFALL_TOLERANCE = 0.05  # an instalment at least 95% paid counts as paid in full
+
+
+def _month_label(i: int, n: int) -> str:
+    back = n - 1 - i
+    return "Latest month" if back == 0 else f"{back} month{'s' if back > 1 else ''} before"
+
+
+def history_problems(history: list[dict]) -> list[str]:
+    """Payment records that cannot happen, so the model has never seen them and would score them arbitrarily."""
+    hist = list(history)[-12:]
+    out = []
+    for i, h in enumerate(hist):
+        if h.get("on_moratorium"):
+            continue
+        dpd, share = int(h.get("days_past_due") or 0), h.get("paid_share")
+        label = _month_label(i, len(hist))
+        if share is not None and float(share) < 1 - SHORTFALL_TOLERANCE and dpd == 0:
+            out.append(f"{label}: {round(100 * float(share))}% paid but 0 days past due. Part of the instalment is unpaid, "
+                       "so it is past due: enter the days past due at month end.")
+        if dpd > 30 and i > 0:
+            prev = hist[i - 1]
+            if not prev.get("on_moratorium") and int(prev.get("days_past_due") or 0) == 0:
+                out.append(f"{label}: {dpd} days past due, but the month before shows nothing overdue. An instalment more "
+                           f"than 30 days late was already overdue at the previous month end.")
+    return out
+
+
 def repayment_summary(history: list[dict]) -> dict:
     """history: up to 12 months, oldest first. Each month: paid_share (0-1, None during a full moratorium),
     days_past_due (int), on_moratorium (bool). Months before disbursement are simply absent.
@@ -69,8 +97,9 @@ def repayment_summary(history: list[dict]) -> dict:
     for h in hist:
         dpd = int(h.get("days_past_due") or 0)
         share = h.get("paid_share")
-        unpaid = 0.0 if dpd == 0 else max(0.0, unpaid + 1 - (1 if share is None else float(share)))
-        k = 0 if dpd <= 30 and unpaid <= 0.05 else math.ceil(dpd / 30)
+        # rounded so that 95% paid (1 - 0.95 = 0.05000000000000004 in floating point) is within the tolerance
+        unpaid = 0.0 if dpd == 0 else round(max(0.0, unpaid + 1 - (1 if share is None else float(share))), 6)
+        k = 0 if dpd <= 30 and unpaid <= SHORTFALL_TOLERANCE else math.ceil(dpd / 30)
         scores.append(np.nan if share is None else float(np.clip(100 * float(share) - 15 * k, 0, 100)))
         dpds.append(dpd); overdue.append(k); mor.append(bool(h.get("on_moratorium")))
     s, d = np.array(scores, dtype=float), np.array(dpds, dtype=float)

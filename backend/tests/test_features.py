@@ -44,3 +44,28 @@ def test_paying_in_full_a_few_days_late_is_not_a_missed_instalment():
     # still owing part of an earlier instalment: overdue even though this month was paid in full
     s = repayment_summary([full] * 10 + [{"paid_share": 0.5, "days_past_due": 20}, {"paid_share": 1.0, "days_past_due": 20}])
     assert s["missed_payments_12m"] == 2 and s["repayment_score_m12_latest"] == 85.0
+
+
+def test_ninety_five_percent_paid_counts_as_paid_in_full():
+    full = {"paid_share": 1.0, "days_past_due": 0}
+    s = repayment_summary([full] * 11 + [{"paid_share": 0.95, "days_past_due": 10}])
+    assert s["missed_payments_12m"] == 0 and s["repayment_score_m12_latest"] == 95.0
+    s = repayment_summary([full] * 11 + [{"paid_share": 0.94, "days_past_due": 10}])
+    assert s["missed_payments_12m"] == 1
+
+
+def test_impossible_payment_records_are_reported():
+    from app.features import history_problems
+    full = {"paid_share": 1.0, "days_past_due": 0}
+    assert history_problems([full] * 12) == []
+    assert history_problems([full] * 11 + [{"paid_share": 0.96, "days_past_due": 0}]) == []  # within the tolerance
+    p = history_problems([full] * 11 + [{"paid_share": 0.5, "days_past_due": 0}])
+    assert len(p) == 1 and p[0].startswith("Latest month: 50% paid but 0 days past due")
+    p = history_problems([full] * 11 + [{"paid_share": 1.0, "days_past_due": 35}])
+    assert len(p) == 1 and "the month before shows nothing overdue" in p[0]
+    ok = [full] * 9 + [{"paid_share": 0.6, "days_past_due": 15}, {"paid_share": 0.3, "days_past_due": 45},
+                       {"paid_share": 0.0, "days_past_due": 75}]
+    assert history_problems(ok) == []
+    mor = [full] * 10 + [{"paid_share": None, "days_past_due": 0, "on_moratorium": True},
+                         {"paid_share": 0.5, "days_past_due": 0, "on_moratorium": True}]
+    assert history_problems(mor) == []  # interest-only months under a moratorium are not overdue
