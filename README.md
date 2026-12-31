@@ -87,6 +87,19 @@ This starts PostgreSQL, the API and the web app, reachable from this computer on
 
 Clerk holds only banker logins. No borrower data is sent to Clerk.
 
+### Sample borrowers for a demo
+
+`backend/demo/sample_borrowers.json` holds ten invented SMEs, from healthy to critical (five applications, five existing borrowers). To load them into a demo, from `backend/`:
+
+```bash
+python scripts/seed_demo.py                         # score and show them, save nothing
+python scripts/seed_demo.py --apply                 # save them; administrators and managers of branch "Demo" see them
+```
+
+The script refuses a store that already holds other assessments. It adds no decisions or outcomes, because invented outcomes would look like evidence on the Models page.
+
+**Known model weakness.** The existing-borrower model overreacts to small delays: in a check on `DEMO-B02`, raising the latest payment from 0 to 1 day late (still paid in full) moved the PD from 2% to 25%, while 5 to 30 days late barely changed it further. A worse payment record can even score slightly lower than a milder one. Correct this in the research repo, for example with monotonic constraints and more realistic short delays in the simulated data, before relying on the scores of slightly late borrowers.
+
 ### When the API changes
 
 ```bash

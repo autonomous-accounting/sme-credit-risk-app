@@ -1,0 +1,637 @@
+[
+ {
+  "loan_ref": "DEMO-A01",
+  "kind": "application",
+  "story": "Long-established grocery wholesaler with strong cash flow and property security.",
+  "inputs": {
+   "district": "Colombo",
+   "sme_sector": "Wholesale and Retail Trade",
+   "business_age_years": 18,
+   "number_of_employees": 14,
+   "annual_revenue_lkr_mn": 64,
+   "net_profit_margin_pct": 16,
+   "current_ratio": 2.4,
+   "debt_service_coverage_ratio": 4.2,
+   "debt_to_income_ratio": 0.18,
+   "financials_age_months": 2,
+   "existing_loans_count": 1,
+   "crib_score": 742,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 81,
+   "loan_type": "Working Capital",
+   "loan_amount_lkr_mn": 4,
+   "loan_term_months": 24,
+   "interest_rate_pct": 11.5,
+   "rate_type": "Fixed",
+   "collateral_type": "Property",
+   "collateral_value_lkr_mn": 8,
+   "loan_to_value_ratio": 0.5,
+   "proposed_installment_lkr": 187400.0
+  }
+ },
+ {
+  "loan_ref": "DEMO-A02",
+  "kind": "application",
+  "story": "Small software company: few assets, but steady income and a clean credit record.",
+  "inputs": {
+   "district": "Kandy",
+   "sme_sector": "Information and Communication",
+   "business_age_years": 5,
+   "number_of_employees": 8,
+   "annual_revenue_lkr_mn": 21,
+   "net_profit_margin_pct": 22,
+   "current_ratio": 2.1,
+   "debt_service_coverage_ratio": 3.6,
+   "debt_to_income_ratio": 0.12,
+   "financials_age_months": 3,
+   "existing_loans_count": 0,
+   "crib_score": 701,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 93,
+   "loan_type": "Term Loan",
+   "loan_amount_lkr_mn": 2.5,
+   "loan_term_months": 36,
+   "interest_rate_pct": 12.5,
+   "rate_type": "Fixed",
+   "collateral_type": "Personal Guarantee",
+   "collateral_value_lkr_mn": 3.6,
+   "loan_to_value_ratio": 0.694,
+   "proposed_installment_lkr": 83600.0
+  }
+ },
+ {
+  "loan_ref": "DEMO-A03",
+  "kind": "application",
+  "story": "Guest house near the beach. Income depends on the tourist season.",
+  "inputs": {
+   "district": "Galle",
+   "sme_sector": "Tourism and Hospitality",
+   "business_age_years": 6,
+   "number_of_employees": 7,
+   "annual_revenue_lkr_mn": 11,
+   "net_profit_margin_pct": 9,
+   "current_ratio": 1.3,
+   "debt_service_coverage_ratio": 1.5,
+   "debt_to_income_ratio": 0.42,
+   "financials_age_months": 6,
+   "existing_loans_count": 2,
+   "crib_score": 612,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 58,
+   "loan_type": "Term Loan",
+   "loan_amount_lkr_mn": 3.8,
+   "loan_term_months": 60,
+   "interest_rate_pct": 14.5,
+   "rate_type": "Floating",
+   "collateral_type": "Property",
+   "collateral_value_lkr_mn": 5.4,
+   "loan_to_value_ratio": 0.704,
+   "proposed_installment_lkr": 89400.0
+  }
+ },
+ {
+  "loan_ref": "DEMO-A04",
+  "kind": "application",
+  "story": "Young garment workshop buying machines, with thin margins and several loans already.",
+  "inputs": {
+   "district": "Gampaha",
+   "sme_sector": "Apparel and Textiles",
+   "business_age_years": 2.5,
+   "number_of_employees": 12,
+   "annual_revenue_lkr_mn": 9.5,
+   "net_profit_margin_pct": 3,
+   "current_ratio": 0.95,
+   "debt_service_coverage_ratio": 1.05,
+   "debt_to_income_ratio": 0.58,
+   "financials_age_months": 9,
+   "existing_loans_count": 3,
+   "crib_score": 548,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 31,
+   "loan_type": "Equipment Finance",
+   "loan_amount_lkr_mn": 4.2,
+   "loan_term_months": 48,
+   "interest_rate_pct": 17.5,
+   "rate_type": "Floating",
+   "collateral_type": "Machinery",
+   "collateral_value_lkr_mn": 5.1,
+   "loan_to_value_ratio": 0.824,
+   "proposed_installment_lkr": 122300.0
+  }
+ },
+ {
+  "loan_ref": "DEMO-A05",
+  "kind": "application",
+  "story": "Building contractor making losses, with an earlier default and no security.",
+  "inputs": {
+   "district": "Ratnapura",
+   "sme_sector": "Construction and Infrastructure",
+   "business_age_years": 2,
+   "number_of_employees": 6,
+   "annual_revenue_lkr_mn": 6,
+   "net_profit_margin_pct": -9,
+   "current_ratio": 0.7,
+   "debt_service_coverage_ratio": 0.3,
+   "debt_to_income_ratio": 0.72,
+   "financials_age_months": 11,
+   "existing_loans_count": 4,
+   "crib_score": 455,
+   "previous_default_flag": 1,
+   "digital_payment_usage_score": 12,
+   "loan_type": "Overdraft",
+   "loan_amount_lkr_mn": 3.2,
+   "loan_term_months": 24,
+   "interest_rate_pct": 23,
+   "rate_type": "Floating",
+   "collateral_type": "Unsecured",
+   "collateral_value_lkr_mn": null,
+   "loan_to_value_ratio": null,
+   "proposed_installment_lkr": 167600.0
+  }
+ },
+ {
+  "loan_ref": "DEMO-B01",
+  "kind": "behavioural",
+  "story": "Tea supplier who has paid every instalment on time.",
+  "inputs": {
+   "district": "Nuwara Eliya",
+   "sme_sector": "Tea (Ceylon Tea)",
+   "business_age_years": 21,
+   "number_of_employees": 18,
+   "annual_revenue_lkr_mn": 78,
+   "net_profit_margin_pct": 17,
+   "current_ratio": 2.6,
+   "debt_service_coverage_ratio": 4.0,
+   "debt_to_income_ratio": 0.2,
+   "financials_age_months": 2,
+   "existing_loans_count": 1,
+   "crib_score": 751,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 66,
+   "loan_type": "Term Loan",
+   "loan_amount_lkr_mn": 9,
+   "loan_term_months": 60,
+   "interest_rate_pct": 11.8,
+   "rate_type": "Fixed",
+   "collateral_type": "Property",
+   "collateral_value_lkr_mn": 16,
+   "loan_to_value_ratio": 0.562,
+   "monthly_installment_lkr": 199300.0,
+   "account_turnover_score": 82,
+   "outstanding_balance_lkr_mn": 4.3,
+   "months_since_disbursement": 34,
+   "restructured_flag": 0,
+   "months_since_restructure": null
+  },
+  "repayment_history": [
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   }
+  ]
+ },
+ {
+  "loan_ref": "DEMO-B02",
+  "kind": "behavioural",
+  "story": "Food processor who missed one payment early in the year and has recovered.",
+  "inputs": {
+   "district": "Kurunegala",
+   "sme_sector": "Food and Beverage Processing",
+   "business_age_years": 9,
+   "number_of_employees": 10,
+   "annual_revenue_lkr_mn": 24,
+   "net_profit_margin_pct": 12,
+   "current_ratio": 1.7,
+   "debt_service_coverage_ratio": 2.1,
+   "debt_to_income_ratio": 0.34,
+   "financials_age_months": 4,
+   "existing_loans_count": 1,
+   "crib_score": 655,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 47,
+   "loan_type": "Equipment Finance",
+   "loan_amount_lkr_mn": 5,
+   "loan_term_months": 48,
+   "interest_rate_pct": 13,
+   "rate_type": "Fixed",
+   "collateral_type": "Machinery",
+   "collateral_value_lkr_mn": 7.4,
+   "loan_to_value_ratio": 0.676,
+   "monthly_installment_lkr": 134100.0,
+   "account_turnover_score": 58,
+   "outstanding_balance_lkr_mn": 2.6,
+   "months_since_disbursement": 25,
+   "restructured_flag": 0,
+   "months_since_restructure": null
+  },
+  "repayment_history": [
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.6,
+    "days_past_due": 20,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   }
+  ]
+ },
+ {
+  "loan_ref": "DEMO-B03",
+  "kind": "behavioural",
+  "story": "Transport operator with fair finances who paid the latest instalment 10 days late.",
+  "inputs": {
+   "district": "Kalutara",
+   "sme_sector": "Transportation and Storage",
+   "business_age_years": 9,
+   "number_of_employees": 8,
+   "annual_revenue_lkr_mn": 18,
+   "net_profit_margin_pct": 11,
+   "current_ratio": 1.7,
+   "debt_service_coverage_ratio": 2.0,
+   "debt_to_income_ratio": 0.36,
+   "financials_age_months": 4,
+   "existing_loans_count": 1,
+   "crib_score": 648,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 45,
+   "loan_type": "Term Loan",
+   "loan_amount_lkr_mn": 4.5,
+   "loan_term_months": 60,
+   "interest_rate_pct": 13.5,
+   "rate_type": "Floating",
+   "collateral_type": "Vehicle",
+   "collateral_value_lkr_mn": 6.4,
+   "loan_to_value_ratio": 0.703,
+   "monthly_installment_lkr": 103500.0,
+   "account_turnover_score": 52,
+   "outstanding_balance_lkr_mn": 3.0,
+   "months_since_disbursement": 22,
+   "restructured_flag": 0,
+   "months_since_restructure": null
+  },
+  "repayment_history": [
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 10,
+    "on_moratorium": false
+   }
+  ]
+ },
+ {
+  "loan_ref": "DEMO-B04",
+  "kind": "behavioural",
+  "story": "Furniture maker whose sales have fallen. Payments have been slipping for five months.",
+  "inputs": {
+   "district": "Matara",
+   "sme_sector": "Furniture, Metal and Plastic Products",
+   "business_age_years": 6,
+   "number_of_employees": 5,
+   "annual_revenue_lkr_mn": 8.5,
+   "net_profit_margin_pct": 1,
+   "current_ratio": 0.9,
+   "debt_service_coverage_ratio": 0.9,
+   "debt_to_income_ratio": 0.63,
+   "financials_age_months": 7,
+   "existing_loans_count": 3,
+   "crib_score": 552,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 24,
+   "loan_type": "Working Capital",
+   "loan_amount_lkr_mn": 3.4,
+   "loan_term_months": 36,
+   "interest_rate_pct": 18,
+   "rate_type": "Floating",
+   "collateral_type": "Inventory",
+   "collateral_value_lkr_mn": 4.2,
+   "loan_to_value_ratio": 0.81,
+   "monthly_installment_lkr": 122900.0,
+   "account_turnover_score": 22,
+   "outstanding_balance_lkr_mn": 2.4,
+   "months_since_disbursement": 14,
+   "restructured_flag": 0,
+   "months_since_restructure": null
+  },
+  "repayment_history": [
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 1,
+    "days_past_due": 0,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.7,
+    "days_past_due": 15,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.6,
+    "days_past_due": 25,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.5,
+    "days_past_due": 35,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.4,
+    "days_past_due": 45,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.4,
+    "days_past_due": 50,
+    "on_moratorium": false
+   }
+  ]
+ },
+ {
+  "loan_ref": "DEMO-B05",
+  "kind": "behavioural",
+  "story": "Hotel with a restructured loan that has again fallen far behind.",
+  "inputs": {
+   "district": "Trincomalee",
+   "sme_sector": "Tourism and Hospitality",
+   "business_age_years": 4,
+   "number_of_employees": 9,
+   "annual_revenue_lkr_mn": 7,
+   "net_profit_margin_pct": -8,
+   "current_ratio": 0.65,
+   "debt_service_coverage_ratio": 0.2,
+   "debt_to_income_ratio": 0.95,
+   "financials_age_months": 8,
+   "existing_loans_count": 4,
+   "crib_score": 490,
+   "previous_default_flag": 0,
+   "digital_payment_usage_score": 18,
+   "loan_type": "Project Loan",
+   "loan_amount_lkr_mn": 6.5,
+   "loan_term_months": 72,
+   "interest_rate_pct": 20,
+   "rate_type": "Floating",
+   "collateral_type": "Property",
+   "collateral_value_lkr_mn": 7.6,
+   "loan_to_value_ratio": 0.855,
+   "monthly_installment_lkr": 155700.0,
+   "account_turnover_score": 14,
+   "outstanding_balance_lkr_mn": 6.1,
+   "months_since_disbursement": 20,
+   "restructured_flag": 1,
+   "months_since_restructure": 9
+  },
+  "repayment_history": [
+   {
+    "paid_share": 0.8,
+    "days_past_due": 10,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.7,
+    "days_past_due": 20,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.6,
+    "days_past_due": 25,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.5,
+    "days_past_due": 35,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.5,
+    "days_past_due": 40,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.4,
+    "days_past_due": 45,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.3,
+    "days_past_due": 50,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.3,
+    "days_past_due": 55,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.2,
+    "days_past_due": 60,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0.1,
+    "days_past_due": 70,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0,
+    "days_past_due": 80,
+    "on_moratorium": false
+   },
+   {
+    "paid_share": 0,
+    "days_past_due": 85,
+    "on_moratorium": false
+   }
+  ]
+ }
+]

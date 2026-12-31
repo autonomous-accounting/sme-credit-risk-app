@@ -8,6 +8,7 @@ COPY app app
 COPY bundles bundles
 COPY scripts scripts
 COPY macro_updates macro_updates
+COPY demo demo
 # The economic data store lives in /data: mount a volume there, or analyst entries are lost with the container
 RUN useradd --system app && mkdir /data && chown app /data
 ENV DATA_DIR=/data PYTHONUNBUFFERED=1
