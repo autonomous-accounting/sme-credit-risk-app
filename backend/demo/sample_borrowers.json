@@ -346,7 +346,7 @@
  {
   "loan_ref": "DEMO-B03",
   "kind": "behavioural",
-  "story": "Transport operator with fair finances who paid the latest instalment 10 days late.",
+  "story": "Transport operator with fair finances who has paid only part of the last two instalments.",
   "inputs": {
    "district": "Kalutara",
    "sme_sector": "Transportation and Storage",
@@ -420,7 +420,7 @@
    },
    {
     "paid_share": 1,
-    "days_past_due": 0,
+    "days_past_due": 6,
     "on_moratorium": false
    },
    {
@@ -429,13 +429,13 @@
     "on_moratorium": false
    },
    {
-    "paid_share": 1,
-    "days_past_due": 0,
+    "paid_share": 0.7,
+    "days_past_due": 18,
     "on_moratorium": false
    },
    {
-    "paid_share": 1,
-    "days_past_due": 10,
+    "paid_share": 0.6,
+    "days_past_due": 25,
     "on_moratorium": false
    }
   ]

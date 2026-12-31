@@ -6,7 +6,7 @@ import pytest
 
 from conftest import BACKEND
 
-FIXTURE = json.loads((BACKEND / "bundles" / "s2-2026.01" / "parity_fixture.json").read_text())
+FIXTURE = json.loads((BACKEND / "bundles" / "s2-2026.02" / "parity_fixture.json").read_text())
 
 
 @pytest.mark.parametrize("kind", ["behavioural", "application"])

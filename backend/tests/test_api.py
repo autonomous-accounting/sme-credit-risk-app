@@ -4,9 +4,9 @@ import pandas as pd
 
 def test_health_and_models(client):
     h = client.get("/health").json()
-    assert h["status"] == "ok" and h["bundle_version"] == "s2-2026.01"
+    assert h["status"] == "ok" and h["bundle_version"] == "s2-2026.02"
     m = client.get("/models").json()
-    assert m["behavioural"]["family"] == "XGBoost" and m["application"]["family"] == "LightGBM"
+    assert m["behavioural"]["family"] == "Monotone XGBoost" and m["application"]["family"] == "LightGBM"
 
 
 def test_assess_example_application_returns_pd_tier_and_reasons(client):
@@ -104,7 +104,7 @@ def test_old_audit_rows_get_sector_and_district(tmp_path):
                      scoring_period TEXT, pd REAL, tier TEXT, inputs TEXT, result TEXT)""")
         c.execute("INSERT INTO assessments VALUES ('old1', '2026-01-01T00:00:00+00:00', 'application', 'v', '2025-12', 0.1, "
                   "'Watch (5-15%)', ?, '{}')", (json.dumps({"inputs": {"sme_sector": "Tourism and Hospitality", "district": "Galle"}}),))
-    rows = Service(BACKEND / "bundles" / "s2-2026.01", tmp_path).recent()
+    rows = Service(BACKEND / "bundles" / "s2-2026.02", tmp_path).recent()
     assert rows[0]["sector"] == "Tourism and Hospitality" and rows[0]["district"] == "Galle" and rows[0]["assessed_by"] is None
 
 

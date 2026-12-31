@@ -59,14 +59,18 @@ def repayment_summary(history: list[dict]) -> dict:
     days_past_due (int), on_moratorium (bool). Months before disbursement are simply absent.
 
     Reproduces the simulator's definitions: monthly score = clip(100 x paid share - 15 x instalments overdue, 0, 100).
+    An instalment paid in full a few days late is not overdue at month end: up to 30 days late counts as an overdue
+    instalment only when part of this or an earlier instalment is still unpaid.
     """
     hist = list(history)[-12:]
     pad = 12 - len(hist)
     scores, dpds, overdue, mor = [np.nan] * pad, [np.nan] * pad, [0] * pad, [False] * pad
+    unpaid = 0.0  # share of an instalment still owed, carried from month to month
     for h in hist:
         dpd = int(h.get("days_past_due") or 0)
-        k = math.ceil(dpd / 30) if dpd > 0 else 0
         share = h.get("paid_share")
+        unpaid = 0.0 if dpd == 0 else max(0.0, unpaid + 1 - (1 if share is None else float(share)))
+        k = 0 if dpd <= 30 and unpaid <= 0.05 else math.ceil(dpd / 30)
         scores.append(np.nan if share is None else float(np.clip(100 * float(share) - 15 * k, 0, 100)))
         dpds.append(dpd); overdue.append(k); mor.append(bool(h.get("on_moratorium")))
     s, d = np.array(scores, dtype=float), np.array(dpds, dtype=float)

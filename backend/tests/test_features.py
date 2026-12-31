@@ -35,3 +35,12 @@ def test_rainfall_uses_the_latest_published_month_within_two_months():
     r = district_rain_features(rain, "Galle", pd.Period("2026-12", "M"))
     assert r["rainfall_month"] == "2026-10" and r["rainfall_z"] == 2.0 and r["rainfall_z_6m"] == pytest.approx(3.5 / 3)
     assert math.isnan(district_rain_features(rain, "Galle", pd.Period("2027-02", "M"))["rainfall_z"])
+
+
+def test_paying_in_full_a_few_days_late_is_not_a_missed_instalment():
+    full = {"paid_share": 1.0, "days_past_due": 0}
+    s = repayment_summary([full] * 11 + [{"paid_share": 1.0, "days_past_due": 10}])
+    assert s["repayment_score_m12_latest"] == 100.0 and s["missed_payments_12m"] == 0 and s["days_past_due_at_snapshot"] == 10
+    # still owing part of an earlier instalment: overdue even though this month was paid in full
+    s = repayment_summary([full] * 10 + [{"paid_share": 0.5, "days_past_due": 20}, {"paid_share": 1.0, "days_past_due": 20}])
+    assert s["missed_payments_12m"] == 2 and s["repayment_score_m12_latest"] == 85.0

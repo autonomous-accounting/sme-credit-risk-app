@@ -33,7 +33,7 @@ def service(request, tmp_path_factory):
         with psycopg.connect(url) as c:
             c.execute(f"CREATE SCHEMA {schema}")
         test_url = f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{schema}"
-    s = Service(BACKEND / "bundles" / "s2-2026.01", tmp_path_factory.mktemp("audit"), test_url if schema else None)
+    s = Service(BACKEND / "bundles" / "s2-2026.02", tmp_path_factory.mktemp("audit"), test_url if schema else None)
     assert s.audit.backend == request.param
     yield s
     if schema:

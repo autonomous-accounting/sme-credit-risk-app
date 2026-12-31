@@ -9,7 +9,7 @@ from scripts.seed_demo import SAMPLES, seed
 
 @pytest.fixture()
 def store(tmp_path):
-    return Service(BACKEND / "bundles" / "s2-2026.01", tmp_path)
+    return Service(BACKEND / "bundles" / "s2-2026.02", tmp_path)
 
 
 def test_samples_load_once_and_only_their_branch_sees_them(store):
@@ -35,3 +35,15 @@ def test_refuses_a_store_with_other_loans(store):
         seed(store)
     assert len(store.recent()) == 1
     assert len(seed(store, allow_existing=True)) == len(SAMPLES)
+
+
+def test_a_worse_payment_record_never_lowers_the_pd(store):
+    """Each step is at least as bad as the one before: later, less paid, or late in more months."""
+    ok = [(1.0, 0)]
+    steps = [ok * 12, ok * 11 + [(1.0, 1)], ok * 11 + [(1.0, 10)], ok * 10 + [(1.0, 10)] * 2, ok * 10 + [(0.8, 12)] * 2,
+             ok * 9 + [(0.7, 15)] * 3, ok * 9 + [(0.6, 25)] * 3, ok * 9 + [(0.5, 40)] * 3,
+             ok * 6 + [(0.4, 50)] * 6, [(0.2, 80)] * 12]
+    for s in (x for x in SAMPLES if x["kind"] == "behavioural"):
+        pds = [store.assess("behavioural", s["inputs"], [{"paid_share": a, "days_past_due": d} for a, d in h])["pd"] for h in steps]
+        assert all(b >= a - 1e-9 for a, b in zip(pds, pds[1:])), (s["loan_ref"], pds)
+        assert pds[1] < pds[0] + 0.05  # one day late, paid in full, is a small matter

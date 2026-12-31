@@ -19,7 +19,7 @@ def data_dir(tmp_path_factory):
 @pytest.fixture(scope="session")
 def svc(data_dir):
     from app.service import Service
-    return Service(BACKEND / "bundles" / "s2-2026.01", data_dir)
+    return Service(BACKEND / "bundles" / "s2-2026.02", data_dir)
 
 
 @pytest.fixture(scope="session")

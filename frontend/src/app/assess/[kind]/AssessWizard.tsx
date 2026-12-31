@@ -549,8 +549,8 @@ function Review({
             </button>
           </div>
           <p className="mt-1 text-slate-600">
-            {history.filter((m) => m.on_moratorium).length} months on moratorium, {history.filter((m) => (m.days_past_due ?? 0) > 0).length} months in
-            arrears, worst {Math.max(...history.map((m) => m.days_past_due ?? 0))} days past due.
+            {history.filter((m) => m.on_moratorium).length} months on moratorium, {history.filter((m) => (m.days_past_due ?? 0) > 0).length} months paid
+            late, worst {Math.max(...history.map((m) => m.days_past_due ?? 0))} days past due.
           </p>
         </section>
       )}

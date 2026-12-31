@@ -2,12 +2,13 @@
 
 Run with the research environment, from this repo's root:
 
-    python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor
+    python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor \\
+        --bundles bundles_s2-2026.02 --snapshots study2_delays
 
 The research bundles pickle the research wrapper class (src.study2.models.Study2Model). The app must not
 depend on research code, so this script unwraps each model into plain library objects:
 
-  behavioural  XGBoost: a scikit-learn Pipeline (ColumnTransformer -> XGBClassifier)
+  behavioural  XGBoost, plain or monotone: a scikit-learn Pipeline (ColumnTransformer -> XGBClassifier)
   application  LightGBM: an LGBMClassifier plus the category levels it was trained with
 
 and stores the Platt calibrator as two numbers. It also writes reference tables the app needs (district
@@ -32,13 +33,13 @@ def calibrator_coefficients(cal):
     return {"slope": float(lr.coef_[0][0]), "intercept": float(lr.intercept_[0])}
 
 
-def convert(research: Path, out_root: Path, n_fixture: int = 40):
+def convert(research: Path, out_root: Path, bundles: str = "bundles", snapshots: str = "study2", n_fixture: int = 40):
     sys.path.insert(0, str(research))
     from simulator import config as C
     from src.study2 import data as D
     from src.study2 import models as M
 
-    src = research / "models" / "study2" / "bundles"
+    src = research / "models" / "study2" / bundles
     manifest = json.loads((src / "manifest.json").read_text())
     version = manifest["version"]
     out = out_root / version
@@ -56,7 +57,7 @@ def convert(research: Path, out_root: Path, n_fixture: int = 40):
                 "calibration": calibrator_coefficients(cal), "risk_tier_bins": [float(x) for x in b["risk_tier_bins"]],
                 "risk_tier_labels": b["risk_tier_labels"],
                 "categorical": [c for c in m.cols if c in D.CATEGORICAL]}
-        if m.family == "XGBoost":
+        if m.family in ("XGBoost", "Monotone XGBoost"):
             meta["encoding"] = "pipeline"
             joblib.dump(m.model_, d / "estimator.joblib")
         elif m.family in ("LightGBM", "Monotone LightGBM"):
@@ -70,7 +71,7 @@ def convert(research: Path, out_root: Path, n_fixture: int = 40):
             shutil.copy(src / name / f, d / f)
 
         # Parity fixture: raw rows (before engineered and macro features) and the research PD.
-        frame = D.load_snapshots() if name == "behavioural" else D.load_applications()
+        frame = D.load_snapshots(research / "data" / "raw" / snapshots) if name == "behavioural" else D.load_applications()
         period_col = "observation_period" if name == "behavioural" else "application_period"
         rows = frame[frame.year == 2024].sample(n_fixture, random_state=7).reset_index(drop=True)
         pd_research = cal.transform(M.predict_pd(m, rows))
@@ -94,7 +95,7 @@ def convert(research: Path, out_root: Path, n_fixture: int = 40):
     (ref / "sector_categories.json").write_text(json.dumps({"sector_category": C.SECTOR_CATEGORY,
                                                              "category_order": D.SECTOR_CATEGORIES}, indent=2))
     (out / "parity_fixture.json").write_text(json.dumps(fixtures))
-    (out / "manifest.json").write_text(json.dumps({**manifest, "converted_from": "research repo tag results-v2"}, indent=2))
+    (out / "manifest.json").write_text(json.dumps({**manifest, "converted_from": f"research repo models/study2/{bundles}"}, indent=2))
     print("wrote", out)
 
 
@@ -118,5 +119,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--research-repo", type=Path, required=True)
     ap.add_argument("--out", type=Path, default=APP_ROOT / "backend" / "bundles")
+    ap.add_argument("--bundles", default="bundles", help="folder under models/study2/ in the research repo")
+    ap.add_argument("--snapshots", default="study2", help="dataset folder under data/raw/ used for the parity fixture")
     a = ap.parse_args()
-    convert(a.research_repo.resolve(), a.out)
+    convert(a.research_repo.resolve(), a.out, a.bundles, a.snapshots)

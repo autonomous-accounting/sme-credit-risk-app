@@ -26,7 +26,7 @@ Banker form (Next.js) ──► FastAPI backend ──► feature pipeline ─�
 
 | Part | Role |
 |---|---|
-| **Models** | `backend/bundles/s2-2026.01/`, converted from the research bundles by `scripts/convert_bundle.py` into plain scikit-learn / XGBoost / LightGBM objects. No research code is needed at runtime. |
+| **Models** | `backend/bundles/s2-2026.02/`, converted from the research bundles by `scripts/convert_bundle.py` into plain scikit-learn / XGBoost / LightGBM objects. No research code is needed at runtime. |
 | **Feature pipeline** | `backend/app/features.py` is a port of the research transforms. `tests/test_parity.py` proves the app reproduces the research models' predictions exactly, from raw inputs and stored macro data. |
 | **Explanations** | Exact TreeSHAP contributions from XGBoost and LightGBM, scaled through the calibrator, so the contributions plus the base value equal the calibrated log-odds (also tested). Reason text comes from fixed templates, never from a language model. |
 | **Macro data** | Every value carries its source, origin (seed / analyst / API) and timestamp. The backend refreshes the public sources on start-up and every `MACRO_REFRESH_HOURS` (default 12; `0` turns it off). Each IMF and CPC fetch is checked against the official figures it overlaps and rejected if they disagree; API values never overwrite analyst entries. Assessments use the last full month; any series not yet published for it is estimated (seasonal series: same month last year × recent growth; others: interpolated or carried forward) and marked on the report. Fetchers send only fixed query parameters, never borrower data. |
@@ -98,7 +98,7 @@ python scripts/seed_demo.py --apply                 # save them; administrators 
 
 The script refuses a store that already holds other assessments. It adds no decisions or outcomes, because invented outcomes would look like evidence on the Models page.
 
-**Known model weakness.** The existing-borrower model overreacts to small delays: in a check on `DEMO-B02`, raising the latest payment from 0 to 1 day late (still paid in full) moved the PD from 2% to 25%, while 5 to 30 days late barely changed it further. A worse payment record can even score slightly lower than a milder one. Correct this in the research repo, for example with monotonic constraints and more realistic short delays in the simulated data, before relying on the scores of slightly late borrowers.
+**Lateness in the model.** Since bundle `s2-2026.02`, a worse payment record can never lower an existing borrower's PD, and paying in full a few days late barely changes it. The earlier `s2-2026.01` treated one day late almost like a missed instalment (research repo, notebook 14). PDs are still too low for borrowers who have just missed their first instalment: 15% on average against 32% observed in the 2024 test.
 
 ### When the API changes
 
@@ -110,10 +110,10 @@ npm run build                                       # type errors show every pla
 
 ## Updating the models
 
-Retrain in the research repo (notebooks 07–13), then run:
+Retrain in the research repo (notebooks 07–14), then run:
 
 ```bash
-python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor
+python scripts/convert_bundle.py --research-repo ../SME-credit-risk-predictor --bundles bundles_s2-2026.02 --snapshots study2_delays
 ```
 
 This writes a new versioned folder under `backend/bundles/`. The parity test must pass before the new bundle is deployed.
