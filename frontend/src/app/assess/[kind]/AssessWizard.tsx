@@ -27,7 +27,7 @@ import { unwrap, type FieldSpec, type FormSpec, type InputValue, type Kind, type
 import { loanRefError } from "@/lib/decisions";
 import { FIELDS, SECTIONS } from "@/lib/fields";
 import { monthLabel, num } from "@/lib/format";
-import RepaymentEditor from "./RepaymentEditor";
+import RepaymentEditor, { historyProblems } from "./RepaymentEditor";
 
 type Values = Record<string, string>;
 type Step = { id: string; title: string; icon: LucideIcon; description: string };
@@ -107,7 +107,10 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
   const allMissing = steps.flatMap((s) => missing(s.id).map((f) => ({ section: s.id, field: f })));
   const refError = loanRefError(loanRef);
   const refStep = steps[0].id;
-  const incomplete = (id: string) => missing(id).length > 0 || (id === refStep && refError !== null);
+  const monthsUsed = Number(values.months_since_disbursement) || 12;
+  const histProblems = spec?.repayment_history ? historyProblems(history, monthsUsed) : [];
+  const incomplete = (id: string) =>
+    missing(id).length > 0 || (id === refStep && refError !== null) || (id === "history" && histProblems.length > 0);
   const stepDone = (s: Step) => s.id !== "review" && !incomplete(s.id) && touched.has(s.id);
 
   function set(name: string, v: string) {
@@ -170,6 +173,11 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
     if (allMissing.length) {
       setTouched(new Set(steps.map((s) => s.id)));
       setError(`Complete the required fields first: ${allMissing.map((m) => FIELDS[m.field.name]?.label ?? m.field.name).join(", ")}.`);
+      return;
+    }
+    if (histProblems.length) {
+      setTouched(new Set(steps.map((s) => s.id)));
+      setError(`Repayment history: ${histProblems.map((p) => p.message).join(" ")}`);
       return;
     }
     setBusy(true);
@@ -306,9 +314,9 @@ export default function AssessWizard({ kind }: { kind: Kind }) {
 
             <div className="px-6 py-6">
               {current.id === "history" ? (
-                <RepaymentEditor history={history} setHistory={setHistory} />
+                <RepaymentEditor history={history} setHistory={setHistory} monthsUsed={monthsUsed} />
               ) : current.id === "review" ? (
-                <Review steps={steps} bySection={bySection} values={values} history={spec.repayment_history ? history : null} loanRef={loanRef} missing={allMissing} go={go} formSpec={spec} />
+                <Review steps={steps} bySection={bySection} values={values} history={spec.repayment_history ? history : null} loanRef={loanRef} missing={allMissing} historyIssues={histProblems.length} go={go} formSpec={spec} />
               ) : (
                 <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
                   {current.id === refStep && (
@@ -479,6 +487,7 @@ function Review({
   history,
   loanRef,
   missing,
+  historyIssues,
   go,
   formSpec,
 }: {
@@ -488,6 +497,7 @@ function Review({
   history: RepaymentMonth[] | null;
   loanRef: string;
   missing: { section: string; field: FieldSpec }[];
+  historyIssues: number;
   go: (i: number) => void;
   formSpec: FormSpec;
 }) {
@@ -552,6 +562,12 @@ function Review({
             {history.filter((m) => m.on_moratorium).length} months on moratorium, {history.filter((m) => (m.days_past_due ?? 0) > 0).length} months paid
             late, worst {Math.max(...history.map((m) => m.days_past_due ?? 0))} days past due.
           </p>
+          {historyIssues > 0 && (
+            <p className="mt-1 flex items-center gap-1.5 text-red-700">
+              <CircleAlert className="h-4 w-4" aria-hidden /> {historyIssues} month{historyIssues > 1 ? "s" : ""} cannot happen as entered. Fix
+              the repayment history before running the assessment.
+            </p>
+          )}
         </section>
       )}
     </div>

@@ -1,11 +1,12 @@
 "use client";
 
-import { CircleCheck, CircleDot, CirclePause, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDot, CirclePause, Clock, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { RepaymentMonth } from "@/lib/api";
 
 type State = { key: string; label: string; color: string; icon: LucideIcon };
 const STATES: Record<string, State> = {
   paid: { key: "paid", label: "Paid in full", color: "#0aac23", icon: CircleCheck },
+  late: { key: "late", label: "Paid in full, late", color: "#0aac23", icon: Clock },
   partial: { key: "partial", label: "Part paid", color: "#fbb315", icon: CircleDot },
   arrears: { key: "arrears", label: "In arrears", color: "#f18a59", icon: TriangleAlert },
   severe: { key: "severe", label: "90+ days past due", color: "#dc3c3d", icon: OctagonAlert },
@@ -16,12 +17,38 @@ function stateOf(m: RepaymentMonth): State {
   const dpd = m.days_past_due ?? 0;
   if (m.on_moratorium && m.paid_share == null) return STATES.moratorium;
   if (dpd >= 90) return STATES.severe;
+  if (dpd > 0 && dpd <= 30 && (m.paid_share ?? 1) >= 1 - TOLERANCE) return STATES.late;
   if (dpd > 0) return STATES.arrears;
   if ((m.paid_share ?? 1) < 0.999) return STATES.partial;
   return STATES.paid;
 }
 
 const monthName = (i: number) => (i === 11 ? "Latest" : `−${11 - i}`);
+
+/** An instalment at least 95% paid counts as paid in full (same rule as the backend). */
+const TOLERANCE = 0.05;
+const rowLabel = (back: number) => (back === 0 ? "Latest month" : `${back} month${back === 1 ? "" : "s"} before`);
+
+/** Records that cannot happen, so the model has never seen them. Mirrors backend history_problems().
+ *  `used` is how many recent months count (months before disbursement are ignored). */
+export function historyProblems(history: RepaymentMonth[], used = 12): { index: number; message: string }[] {
+  const start = Math.max(0, history.length - Math.min(12, Math.max(used, 1)));
+  const out: { index: number; message: string }[] = [];
+  for (let i = start; i < history.length; i++) {
+    const m = history[i];
+    if (m.on_moratorium) continue;
+    const dpd = m.days_past_due ?? 0;
+    const label = rowLabel(history.length - 1 - i);
+    if (m.paid_share != null && m.paid_share < 1 - TOLERANCE - 1e-9 && dpd === 0)
+      out.push({ index: i, message: `${label}: ${Math.round(m.paid_share * 100)}% paid but 0 days past due. Enter the days past due at month end.` });
+    if (dpd > 30 && i > start) {
+      const prev = history[i - 1];
+      if (!prev.on_moratorium && (prev.days_past_due ?? 0) === 0)
+        out.push({ index: i, message: `${label}: ${dpd} days past due, but the month before shows nothing overdue. An instalment more than 30 days late was already overdue a month earlier.` });
+    }
+  }
+  return out;
+}
 
 const PRESETS: { label: string; make: () => RepaymentMonth[] }[] = [
   { label: "All paid on time", make: () => Array.from({ length: 12 }, () => ({ paid_share: 1, days_past_due: 0, on_moratorium: false })) },
@@ -43,8 +70,18 @@ const PRESETS: { label: string; make: () => RepaymentMonth[] }[] = [
   },
 ];
 
-export default function RepaymentEditor({ history, setHistory }: { history: RepaymentMonth[]; setHistory: (h: RepaymentMonth[]) => void }) {
+export default function RepaymentEditor({
+  history,
+  setHistory,
+  monthsUsed = 12,
+}: {
+  history: RepaymentMonth[];
+  setHistory: (h: RepaymentMonth[]) => void;
+  monthsUsed?: number;
+}) {
   const update = (i: number, patch: Partial<RepaymentMonth>) => setHistory(history.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  const problems = historyProblems(history, monthsUsed);
+  const badRows = new Set(problems.map((p) => p.index));
   const used = new Set(history.map((m) => stateOf(m).key));
   return (
     <div className="space-y-5">
@@ -96,7 +133,7 @@ export default function RepaymentEditor({ history, setHistory }: { history: Repa
           </thead>
           <tbody>
             {history.map((m, i) => (
-              <tr key={i} className="border-t border-slate-100">
+              <tr key={i} className={`border-t border-slate-100 ${badRows.has(i) ? "bg-red-50/70" : ""}`}>
                 <td className="px-4 py-1.5 text-slate-600">{i === 11 ? "Latest month" : `${11 - i} month${11 - i === 1 ? "" : "s"} before`}</td>
                 <td className="px-3 py-1.5">
                   <div className="relative w-32">
@@ -140,8 +177,20 @@ export default function RepaymentEditor({ history, setHistory }: { history: Repa
           </tbody>
         </table>
       </div>
+      {problems.length > 0 && (
+        <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900 ring-1 ring-inset ring-red-200">
+          <div className="flex items-center gap-2 font-medium">
+            <CircleAlert className="h-4 w-4" aria-hidden /> These months cannot happen as entered
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-6">
+            {problems.map((p, k) => (
+              <li key={k}>{p.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="text-xs text-slate-500">
-        Share paid is the amount paid against the instalment due that month. Ticking moratorium clears the share, as no instalment was due.
+        Paid in full means at least 95% of the instalment; paying it in full a few days late is not a missed instalment. Share paid is the amount paid against the instalment due that month. Ticking moratorium clears the share, as no instalment was due.
         Months before disbursement are ignored automatically.
       </p>
     </div>
